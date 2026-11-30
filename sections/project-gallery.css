@@ -57,7 +57,7 @@
   /* Calibrate the 100% baseline after removing the short-lens magnification. */
   --gallery-image-scale: calc(var(--gallery-size) * 2.8 * var(--gallery-responsive-size));
   --gallery-reference-height: calc(84 * var(--gallery-image-scale));
-  --gallery-reference-width: calc(var(--gallery-reference-height) * 2 / 3);
+  --gallery-reference-width: calc(var(--gallery-reference-height) * 2 / 3 * var(--gallery-width-scale));
   /* Keep the lens-to-photo ratio of a 1200px lens on a 1425px canvas. */
   --gallery-lens: calc(var(--gallery-camera-distance) * 850 / 1425);
   --gallery-perspective: calc(var(--gallery-lens) * var(--reference-unit));
@@ -72,7 +72,8 @@
   );
   --gallery-initial-x: 16;
   --gallery-travel: calc(850 - var(--gallery-last-width) - var(--gallery-initial-x));
-  --gallery-curve-weight: calc(var(--gallery-spacing) * 0.8);
+  /* Higher spacing gives the middle and rear slots more of the fixed viewport span. */
+  --gallery-curve-weight: calc(0.8 * 0.93 * 0.93 / var(--gallery-spacing));
   --gallery-reference-top: calc(245 + var(--gallery-vertical-offset) - var(--gallery-slope) * 2.75);
   position: absolute;
   inset: 0;
@@ -103,7 +104,7 @@
   top: 50%;
   left: 50%;
   width: var(--gallery-card-width);
-  aspect-ratio: 2 / 3;
+  aspect-ratio: calc(2 * var(--gallery-width-scale)) / 3;
   translate: -50% -50%;
   transform-origin: var(--gallery-origin-x) 50%;
   z-index: calc(-1 * var(--gallery-index));
