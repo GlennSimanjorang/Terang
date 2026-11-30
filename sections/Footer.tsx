@@ -1,5 +1,6 @@
+import Image from "next/image";
 import Link from "next/link";
-import { Fragment } from "react";
+import logoWordmark from "@/public/assets/branding/logo-wordmark.png";
 import { LanguageSwitcher } from "@/components/navigation/LanguageSwitcher";
 import type { getDictionary } from "@/lib/i18n";
 import type { Locale } from "@/types/i18n";
@@ -10,6 +11,13 @@ type FooterProps = Readonly<{
 }>;
 
 const footerDestinations = ["work", "capabilities", "about", "contact"] as const;
+const footerContact = {
+  email: "Workboxradio@gmail.com",
+  phone: "+62 813-1863-5758",
+  whatsapp: "https://wa.me/6281318635758",
+  instagram: "@officialtele.id",
+  instagramUrl: "https://www.instagram.com/officialtele.id/",
+} as const;
 
 export function Footer({ locale, dictionary }: FooterProps) {
   const content = dictionary.footer;
@@ -18,53 +26,39 @@ export function Footer({ locale, dictionary }: FooterProps) {
     <footer className={`site-footer site-footer--${locale}`}>
       <div className="site-footer__inner">
         <div className="site-footer__top-row">
-          <Link className="site-footer__wordmark" href={`/${locale}`} aria-label={`TERANG — ${dictionary.homeLabel}`}>
-            TERANG
+          <Link className="brand-link site-footer__wordmark" href={`/${locale}`} aria-label={`TERANG — ${dictionary.homeLabel}`}>
+            <Image src={logoWordmark} alt="" unoptimized />
           </Link>
           <nav className="site-footer__navigation" aria-label={content.navigationLabel}>
-            <div className="site-footer__navigation-desktop">
-              {content.navigation.map((label, index) => (
-                <a href={`#${footerDestinations[index]}`} key={label}>{label}</a>
-              ))}
-            </div>
-            <div className="site-footer__navigation-responsive">
-              {[0, 2].map((startIndex) => (
-                <div className="site-footer__navigation-row" key={startIndex}>
-                  {content.navigation.slice(startIndex, startIndex + 2).map((label, rowIndex) => {
-                    const index = startIndex + rowIndex;
-                    return (
-                      <Fragment key={label}>
-                        {rowIndex > 0 && <span aria-hidden="true">/</span>}
-                        <a href={`#${footerDestinations[index]}`}>{label}</a>
-                      </Fragment>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
+            {footerDestinations.map((destination, index) => (
+              <a className="site-footer__text-link" href={`#${destination}`} key={destination}>
+                <span className="site-footer__link-label">{content.navigation[index]}</span>
+              </a>
+            ))}
           </nav>
         </div>
 
         <div className="site-footer__middle-row">
-          <address className="site-footer__contact">
-            <span>{content.contactTitle}</span>
-            {content.contactDetails.map((detail) => <span key={detail}>{detail}</span>)}
-          </address>
-
-          <nav className="site-footer__social" aria-label={content.socialLabel}>
-            {content.socialLinks.map((social, index) => (
-              <span className="site-footer__social-item" key={social.label}>
-                {social.url ? (
-                  <a href={social.url} target="_blank" rel="noreferrer">{social.label}</a>
-                ) : (
-                  <span>{social.label}</span>
-                )}
-                {index < content.socialLinks.length - 1 && <span aria-hidden="true"> / </span>}
-              </span>
-            ))}
-          </nav>
-
-          <div className="site-footer__language">
+          <div className="site-footer__group">
+            <h2 className="site-footer__label site-footer__label--accent">{content.contactTitle}</h2>
+            <address className="site-footer__contact">
+              <a className="site-footer__text-link" href={`mailto:${footerContact.email}`}>
+                <span className="site-footer__link-label">{footerContact.email}</span>
+              </a>
+              <a className="site-footer__text-link" href={footerContact.whatsapp} target="_blank" rel="noopener noreferrer">
+                <span className="site-footer__link-label">{footerContact.phone}</span>
+              </a>
+            </address>
+          </div>
+          <div className="site-footer__group">
+            <h2 className="site-footer__label">{content.socialLabel}</h2>
+            <a className="site-footer__text-link" href={footerContact.instagramUrl} target="_blank" rel="noopener noreferrer">
+              <span className="site-footer__link-label">{footerContact.instagram}</span>
+              <span className="site-footer__external-arrow" aria-hidden="true">↗</span>
+            </a>
+          </div>
+          <div className="site-footer__group">
+            <h2 className="site-footer__label">{dictionary.language.label}</h2>
             <LanguageSwitcher locale={locale} dictionary={dictionary} />
           </div>
         </div>

@@ -107,12 +107,21 @@
     "eyebrow": "KLIEN & KEPERCAYAAN",
     "heading": "KEPERCAYAAN DIBANGUN MELALUI HASIL KERJA.",
     "introduction": "Setiap kolaborasi adalah kesempatan untuk menghadirkan sesuatu yang bermakna. Kami menghargai kepercayaan dari setiap klien dan mitra yang mewujudkannya bersama kami.",
-    "logosLabel": "MITRA KLIEN / LOGO YANG TELAH DISETUJUI",
+    "logosLabel": "LOGO DEMO / BUKAN KLIEN ATAU MITRA TERANG",
     "logos": ["LOGO KLIEN 01", "LOGO KLIEN 02", "LOGO KLIEN 03", "LOGO KLIEN 04", "LOGO KLIEN 05"],
     "quoteLabel": "[TESTIMONI KLIEN YANG DISETUJUI]",
     "quote": "[TESTIMONI KLIEN YANG DISETUJUI]",
     "attribution": "[NAMA KLIEN] / [JABATAN] / [PROYEK]",
     "note": "Logo klien dan testimoni hanya akan ditampilkan setelah mendapat persetujuan."
+  },
+  "projectGallery": {
+    "eyebrow": "GALERI PROYEK",
+    "heading": "MOMEN YANG KAMI HIDUPKAN.",
+    "instruction": "Klik dan seret untuk menjelajahi.",
+    "touchInstruction": "Geser ke samping untuk menjelajahi.",
+    "keyboardInstruction": "Gunakan tombol panah kiri dan kanan untuk menjelajahi.",
+    "close": "Tutup foto",
+    "placeholder": "Ilustrasi galeri sementara buatan AI"
   },
   "contactCtaSection": {
     "imageCaption": "FOTO SEMENTARA — GANTI DENGAN FOTO ACARA RESMI",
@@ -126,13 +135,7 @@
     "navigationLabel": "Navigasi footer",
     "navigation": ["KARYA", "LAYANAN", "TENTANG", "KONTAK"],
     "contactTitle": "HUBUNGI KAMI",
-    "contactDetails": ["[EMAIL RESMI]", "[NOMOR TELEPON / WHATSAPP RESMI]", "[LOKASI RESMI]"],
-    "socialLabel": "Media sosial",
-    "socialLinks": [
-      { "label": "INSTAGRAM", "url": "" },
-      { "label": "LINKEDIN", "url": "" },
-      { "label": "YOUTUBE", "url": "" }
-    ],
+    "socialLabel": "SOCIAL MEDIA",
     "copyright": "© TERANG. HAK CIPTA DILINDUNGI.",
     "tagline": "WE SHAPE THE LIGHT."
   },

@@ -107,12 +107,21 @@
     "eyebrow": "CLIENTS & TRUST",
     "heading": "TRUST IS BUILT THROUGH THE WORK.",
     "introduction": "Every collaboration is an opportunity to create something meaningful. We value the trust of every client and partner who brings it to life with us.",
-    "logosLabel": "CLIENT PARTNERS / APPROVED LOGOS",
+    "logosLabel": "DEMO LOGOS / NOT TERANG CLIENTS OR PARTNERS",
     "logos": ["CLIENT LOGO 01", "CLIENT LOGO 02", "CLIENT LOGO 03", "CLIENT LOGO 04", "CLIENT LOGO 05"],
     "quoteLabel": "[APPROVED CLIENT TESTIMONIAL]",
     "quote": "[APPROVED CLIENT TESTIMONIAL]",
     "attribution": "[CLIENT NAME] / [TITLE] / [PROJECT]",
     "note": "Client logos and testimonials are shown only after approval."
+  },
+  "projectGallery": {
+    "eyebrow": "PROJECT GALLERY",
+    "heading": "MOMENTS WE BRING TO LIFE.",
+    "instruction": "Click and drag to explore.",
+    "touchInstruction": "Swipe horizontally to explore.",
+    "keyboardInstruction": "Use the left and right arrow keys to explore.",
+    "close": "Close photograph",
+    "placeholder": "AI-generated gallery placeholders"
   },
   "contactCtaSection": {
     "imageCaption": "TEMPORARY IMAGE — REPLACE WITH APPROVED EVENT PHOTOGRAPHY",
@@ -126,13 +135,7 @@
     "navigationLabel": "Footer navigation",
     "navigation": ["WORK", "SERVICES", "ABOUT", "CONTACT"],
     "contactTitle": "CONTACT US",
-    "contactDetails": ["[OFFICIAL EMAIL]", "[OFFICIAL PHONE / WHATSAPP]", "[OFFICIAL LOCATION]"],
-    "socialLabel": "Social media",
-    "socialLinks": [
-      { "label": "INSTAGRAM", "url": "" },
-      { "label": "LINKEDIN", "url": "" },
-      { "label": "YOUTUBE", "url": "" }
-    ],
+    "socialLabel": "SOCIAL MEDIA",
     "copyright": "© TERANG. ALL RIGHTS RESERVED.",
     "tagline": "WE SHAPE THE LIGHT."
   },

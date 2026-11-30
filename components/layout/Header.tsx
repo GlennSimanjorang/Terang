@@ -1,6 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
+import logoWordmark from "@/public/assets/branding/logo-wordmark.png";
+import logoIcon from "@/public/assets/branding/logo-icon.png";
 import type { getDictionary } from "@/lib/i18n";
 import type { Locale } from "@/types/i18n";
 import { DesktopNavigation } from "@/components/navigation/DesktopNavigation";
@@ -21,8 +24,9 @@ export function Header({ locale, dictionary }: HeaderProps) {
   return (
     <header className="site-header">
       <div className="site-header__inner">
-        <Link className="wordmark" href={`/${locale}`} aria-label={`TERANG — ${dictionary.homeLabel}`} aria-current={activeId === "home" ? "location" : undefined}>
-          TERANG
+        <Link className="brand-link site-header__brand" href={`/${locale}`} aria-label={`TERANG — ${dictionary.homeLabel}`} aria-current={activeId === "home" ? "location" : undefined}>
+          <Image className="site-header__wordmark" src={logoWordmark} alt="" unoptimized />
+          <Image className="site-header__icon" src={logoIcon} alt="" unoptimized />
         </Link>
         <DesktopNavigation items={dictionary.navigation.items} label={dictionary.navigation.label} activeId={activeId} />
         <div className="site-header__controls">

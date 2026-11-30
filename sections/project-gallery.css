@@ -1,0 +1,263 @@
+.project-gallery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 76px 64px;
+  background: #080808;
+  color: #f4f2ed;
+  font-family: "Inter", sans-serif;
+}
+
+.project-gallery__intro { grid-area: 1 / 1; }
+.project-gallery__rail { grid-area: 3 / 1; }
+.project-gallery__title {
+  grid-area: 2 / 1;
+  align-self: start;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.project-gallery__inner,
+.project-gallery__rail {
+  width: min(1280px, calc(100% - 160px));
+  margin-inline: auto;
+}
+
+.project-gallery__eyebrow {
+  margin: 0 0 16px;
+  color: #e6f000;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.1em;
+}
+
+.project-gallery__heading {
+  margin: 0;
+  font-size: clamp(30px, 4.1vw, 60px);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+
+.project-gallery__viewport {
+  position: relative;
+  grid-area: 2 / 1;
+  container-type: size;
+  aspect-ratio: 850 / 557;
+  overflow: clip;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  cursor: grab;
+}
+
+.project-gallery__scene {
+  --reference-unit: calc(100cqw / 850);
+  --gallery-span: calc(var(--gallery-visible-count) - 1);
+  --gallery-responsive-size: 1;
+  --gallery-image-scale: calc(var(--gallery-size) * 2.1 * var(--gallery-responsive-size));
+  --gallery-reference-height: calc(84 * var(--gallery-image-scale));
+  --gallery-reference-width: calc(var(--gallery-reference-height) * 2 / 3);
+  /* Match the lens-to-plane ratio of the 58:84 simulation on Terang's 2:3 photos. */
+  --gallery-lens: calc(var(--gallery-camera-distance) * 56 / 58);
+  --gallery-perspective: calc(var(--gallery-lens) * var(--reference-unit));
+  --gallery-card-width: calc(var(--gallery-reference-width) * var(--reference-unit));
+  --gallery-half-width: calc(var(--gallery-reference-width) * cos(var(--gallery-turn)) / 2);
+  --gallery-wing-depth: calc(var(--gallery-reference-width) * sin(var(--gallery-turn)) / (2 * var(--gallery-lens)));
+  --gallery-end-depth: calc(1 + var(--gallery-span) * var(--gallery-depth));
+  --gallery-curve-end: calc(1 + var(--gallery-span) * var(--gallery-compression));
+  --gallery-last-width: calc(
+    var(--gallery-half-width) / (var(--gallery-end-depth) - var(--gallery-wing-depth))
+    + var(--gallery-half-width) / (var(--gallery-end-depth) + var(--gallery-wing-depth))
+  );
+  --gallery-reference-travel: calc(690 * var(--gallery-spacing));
+  --gallery-initial-x: 16;
+  --gallery-right-correction: calc(850 - var(--gallery-last-width) - var(--gallery-initial-x) - var(--gallery-reference-travel));
+  --gallery-reference-top: calc(245 + var(--gallery-vertical-offset) - var(--gallery-slope) * 2.75);
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+
+.project-gallery__plane {
+  --gallery-relative: calc(var(--gallery-index) - var(--gallery-progress));
+  --gallery-curve-position: clamp(-3, var(--gallery-relative), var(--gallery-span));
+  --gallery-tail: max(0, var(--gallery-relative) - var(--gallery-span));
+  /* Keep the reference curve through the last slot, then smoothly clear the right edge. */
+  --gallery-track: calc(
+    (var(--gallery-curve-position) / (1 + var(--gallery-curve-position) * var(--gallery-compression))
+    + var(--gallery-tail) / (var(--gallery-curve-end) * var(--gallery-curve-end)))
+    * var(--gallery-curve-end) / var(--gallery-span)
+  );
+  --gallery-reference-x: calc(var(--gallery-initial-x)
+    + (var(--gallery-reference-travel) + var(--gallery-right-correction)) * var(--gallery-track)
+    + var(--gallery-tail) * var(--gallery-tail) * var(--gallery-last-width) * 0.6);
+  --gallery-reference-y: calc(245 + var(--gallery-vertical-offset)
+    - var(--gallery-slope) * 2.75 * var(--gallery-relative) / var(--gallery-span));
+  --gallery-depth-factor: calc(1 + var(--gallery-depth) * var(--gallery-relative));
+  --gallery-left-wing: calc(var(--gallery-half-width) / (var(--gallery-depth-factor) + var(--gallery-wing-depth)));
+  --gallery-projected-height: calc(var(--gallery-reference-height) / (var(--gallery-depth-factor) - var(--gallery-wing-depth)));
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--gallery-card-width);
+  aspect-ratio: 2 / 3;
+  translate: -50% -50%;
+  transform-origin: var(--gallery-origin-x) 50%;
+  z-index: calc(-1 * var(--gallery-index));
+  transform: translate3d(
+    calc((var(--gallery-reference-x) + var(--gallery-left-wing)) * var(--reference-unit) - 50cqw),
+    calc((var(--gallery-reference-y) - var(--gallery-reference-top) + var(--gallery-projected-height) / 2)
+      * var(--reference-unit) - 50cqh),
+    0
+  ) perspective(var(--gallery-perspective)) translate3d(
+    0, 0, calc(var(--gallery-perspective) * (1 - var(--gallery-depth-factor)))
+  ) rotateY(calc(-1 * var(--gallery-turn))) rotateX(var(--gallery-tilt));
+}
+
+.project-gallery__photo {
+  display: block;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: inherit;
+}
+
+.project-gallery__viewport[data-dragging] { cursor: grabbing; }
+
+.project-gallery__photo img {
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.project-gallery__instruction,
+.project-gallery__placeholder {
+  margin: 0;
+  color: #a6a6a1;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.project-gallery__placeholder { color: #90908a; font-size: 11px; }
+.project-gallery__instruction + .project-gallery__placeholder { margin-top: 4px; }
+
+.project-gallery__close {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #f4f2ed;
+  font-size: 23px;
+  cursor: pointer;
+}
+
+.project-gallery__close:hover { color: #e6f000; }
+
+.project-gallery__touch-instruction { display: none; }
+
+.project-gallery__keyboard-instruction {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.project-gallery__viewport:focus-visible { outline-offset: -3px; }
+
+@media (hover: none) and (pointer: coarse) {
+  .project-gallery__mouse-instruction { display: none; }
+  .project-gallery__touch-instruction { display: inline; }
+}
+
+html:has(.project-gallery__dialog[open]) { overflow-y: hidden; }
+
+.project-gallery__dialog {
+  width: fit-content;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #f4f2ed;
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 220ms ease, transform 220ms ease, display 220ms allow-discrete, overlay 220ms allow-discrete;
+}
+
+.project-gallery__dialog[open] { opacity: 1; transform: translateY(0); }
+
+.project-gallery__dialog::backdrop {
+  background: rgb(0 0 0 / 86%);
+  opacity: 0;
+  transition: opacity 220ms ease, display 220ms allow-discrete, overlay 220ms allow-discrete;
+}
+
+.project-gallery__dialog[open]::backdrop { opacity: 1; }
+
+@starting-style {
+  .project-gallery__dialog[open] { opacity: 0; transform: translateY(12px); }
+  .project-gallery__dialog[open]::backdrop { opacity: 0; }
+}
+
+.project-gallery__preview {
+  display: grid;
+  width: min(86vw, 51dvh, 530px);
+  margin: 0;
+}
+
+.project-gallery__close {
+  justify-self: end;
+  margin-bottom: 4px;
+  font-size: 28px;
+}
+
+.project-gallery__close:focus-visible { outline-offset: -4px; }
+
+.project-gallery__preview-photo {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+}
+
+.project-gallery__preview-photo img { object-fit: contain; }
+.project-gallery__preview h3 { margin: 12px 0 0; font-size: 16px; }
+.project-gallery__preview p { margin: 4px 0 0; color: #a6a6a1; font-size: 12px; line-height: 1.5; }
+
+@media (max-width: 1100px) {
+  .project-gallery { padding-block: 60px 56px; }
+  .project-gallery__inner,
+  .project-gallery__rail { width: calc(100% - 64px); }
+  .project-gallery__viewport {
+    grid-area: 3 / 1;
+    margin-top: 8px;
+  }
+  .project-gallery__rail { grid-area: 4 / 1; }
+  .project-gallery__scene {
+    --gallery-span: calc(var(--gallery-visible-count) - 3);
+  }
+}
+
+@media (max-width: 680px) {
+  .project-gallery__viewport { aspect-ratio: 4 / 3; }
+
+  .project-gallery__scene {
+    --gallery-span: calc(var(--gallery-visible-count) - 5);
+    --gallery-responsive-size: 1.15;
+  }
+}
+
+@media (max-width: 600px) {
+  .project-gallery { padding-block: 48px 44px; }
+  .project-gallery__inner,
+  .project-gallery__rail { width: calc(100% - 40px); }
+  .project-gallery__eyebrow { margin-bottom: 12px; font-size: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-gallery__dialog,
+  .project-gallery__dialog::backdrop { transition: none; }
+}
