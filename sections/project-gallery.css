@@ -62,13 +62,14 @@
   --gallery-lens: calc(var(--gallery-camera-distance) * 850 / 1425);
   --gallery-perspective: calc(var(--gallery-lens) * var(--reference-unit));
   --gallery-card-width: calc(var(--gallery-reference-width) * var(--reference-unit));
-  --gallery-half-width: calc(var(--gallery-reference-width) * cos(var(--gallery-turn)) / 2);
-  --gallery-wing-depth: calc(var(--gallery-reference-width) * sin(var(--gallery-turn)) / (2 * var(--gallery-lens)));
+  --gallery-half-width: calc(var(--gallery-reference-width) / 2);
+  --gallery-end-half-width: calc(var(--gallery-half-width) * cos(var(--gallery-background-turn)));
+  --gallery-end-wing: calc(var(--gallery-half-width) * sin(var(--gallery-background-turn)) / var(--gallery-lens));
   --gallery-end-depth: calc(1 + var(--gallery-span) * var(--gallery-depth));
   --gallery-curve-end: calc(1 + var(--gallery-span) * var(--gallery-compression));
   --gallery-last-width: calc(
-    var(--gallery-half-width) / (var(--gallery-end-depth) - var(--gallery-wing-depth))
-    + var(--gallery-half-width) / (var(--gallery-end-depth) + var(--gallery-wing-depth))
+    var(--gallery-end-half-width) / (var(--gallery-end-depth) - var(--gallery-end-wing))
+    + var(--gallery-end-half-width) / (var(--gallery-end-depth) + var(--gallery-end-wing))
   );
   --gallery-initial-x: 16;
   --gallery-travel: calc(850 - var(--gallery-last-width) - var(--gallery-initial-x));
@@ -82,6 +83,13 @@
 
 .project-gallery__plane {
   --gallery-relative: calc(var(--gallery-index) - var(--gallery-progress));
+  --gallery-turn-position: clamp(0, var(--gallery-relative) / var(--gallery-span), 1);
+  /* Smoothstep gives the turn a flat tangent at either end of the visible path. */
+  --gallery-turn-mix: calc(var(--gallery-turn-position) * var(--gallery-turn-position)
+    * (3 - 2 * var(--gallery-turn-position)));
+  --gallery-turn: calc(var(--gallery-foreground-turn)
+    + (var(--gallery-background-turn) - var(--gallery-foreground-turn)) * var(--gallery-turn-mix));
+  --gallery-wing-depth: calc(var(--gallery-half-width) * sin(var(--gallery-turn)) / var(--gallery-lens));
   --gallery-curve-position: clamp(-3, var(--gallery-relative), var(--gallery-span));
   --gallery-tail: max(0, var(--gallery-relative) - var(--gallery-span));
   /* Keep the reference curve through the last slot, then smoothly clear the right edge. */
@@ -98,8 +106,11 @@
   --gallery-reference-y: calc(245 + var(--gallery-vertical-offset)
     - var(--gallery-slope) * 2.75 * var(--gallery-relative) / var(--gallery-span));
   --gallery-depth-factor: calc(1 + var(--gallery-depth) * var(--gallery-relative));
-  --gallery-left-wing: calc(var(--gallery-half-width) / (var(--gallery-depth-factor) + var(--gallery-wing-depth)));
-  --gallery-projected-height: calc(var(--gallery-reference-height) / (var(--gallery-depth-factor) - var(--gallery-wing-depth)));
+  /* Pin the projected top-left corner as the nearer edge changes sides. */
+  --gallery-left-wing: calc(var(--gallery-half-width) * cos(var(--gallery-turn))
+    / (var(--gallery-depth-factor) + var(--gallery-wing-depth)));
+  --gallery-projected-height: calc(var(--gallery-reference-height) /
+    (var(--gallery-depth-factor) - max(var(--gallery-wing-depth), -1 * var(--gallery-wing-depth))));
   position: absolute;
   top: 50%;
   left: 50%;

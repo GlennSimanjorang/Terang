@@ -1,7 +1,8 @@
 import type { CSSProperties } from "react";
 
 export const galleryGeometry = {
-  rotateY: 15,
+  foregroundTurn: 26,
+  backgroundTurn: -23,
   rotateX: 0,
   perspective: 1200,
   transformOriginX: 0.5,
@@ -29,7 +30,8 @@ export const minimumPoolSize = backgroundExit + foregroundBuffer + 2;
 
 export const gallerySceneStyle = {
   "--gallery-progress": 0,
-  "--gallery-turn": `${galleryGeometry.rotateY}deg`,
+  "--gallery-foreground-turn": `${galleryGeometry.foregroundTurn}deg`,
+  "--gallery-background-turn": `${galleryGeometry.backgroundTurn}deg`,
   "--gallery-tilt": `${galleryGeometry.rotateX}deg`,
   "--gallery-origin-x": `${galleryGeometry.transformOriginX * 100}%`,
   "--gallery-camera-distance": galleryGeometry.perspective,
