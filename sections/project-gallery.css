@@ -43,7 +43,7 @@
   position: relative;
   grid-area: 2 / 1;
   container-type: size;
-  aspect-ratio: 850 / 557;
+  aspect-ratio: 850 / 465;
   overflow: clip;
   touch-action: pan-y pinch-zoom;
   user-select: none;
@@ -54,11 +54,12 @@
   --reference-unit: calc(100cqw / 850);
   --gallery-span: calc(var(--gallery-visible-count) - 1);
   --gallery-responsive-size: 1;
-  --gallery-image-scale: calc(var(--gallery-size) * 2.1 * var(--gallery-responsive-size));
+  /* Calibrate the 100% baseline after removing the short-lens magnification. */
+  --gallery-image-scale: calc(var(--gallery-size) * 2.8 * var(--gallery-responsive-size));
   --gallery-reference-height: calc(84 * var(--gallery-image-scale));
   --gallery-reference-width: calc(var(--gallery-reference-height) * 2 / 3);
-  /* Match the lens-to-plane ratio of the 58:84 simulation on Terang's 2:3 photos. */
-  --gallery-lens: calc(var(--gallery-camera-distance) * 56 / 58);
+  /* Keep the lens-to-photo ratio of a 1200px lens on a 1425px canvas. */
+  --gallery-lens: calc(var(--gallery-camera-distance) * 850 / 1425);
   --gallery-perspective: calc(var(--gallery-lens) * var(--reference-unit));
   --gallery-card-width: calc(var(--gallery-reference-width) * var(--reference-unit));
   --gallery-half-width: calc(var(--gallery-reference-width) * cos(var(--gallery-turn)) / 2);
@@ -69,9 +70,9 @@
     var(--gallery-half-width) / (var(--gallery-end-depth) - var(--gallery-wing-depth))
     + var(--gallery-half-width) / (var(--gallery-end-depth) + var(--gallery-wing-depth))
   );
-  --gallery-reference-travel: calc(690 * var(--gallery-spacing));
   --gallery-initial-x: 16;
-  --gallery-right-correction: calc(850 - var(--gallery-last-width) - var(--gallery-initial-x) - var(--gallery-reference-travel));
+  --gallery-travel: calc(850 - var(--gallery-last-width) - var(--gallery-initial-x));
+  --gallery-curve-weight: calc(var(--gallery-spacing) * 0.8);
   --gallery-reference-top: calc(245 + var(--gallery-vertical-offset) - var(--gallery-slope) * 2.75);
   position: absolute;
   inset: 0;
@@ -83,13 +84,15 @@
   --gallery-curve-position: clamp(-3, var(--gallery-relative), var(--gallery-span));
   --gallery-tail: max(0, var(--gallery-relative) - var(--gallery-span));
   /* Keep the reference curve through the last slot, then smoothly clear the right edge. */
-  --gallery-track: calc(
+  --gallery-curved-track: calc(
     (var(--gallery-curve-position) / (1 + var(--gallery-curve-position) * var(--gallery-compression))
     + var(--gallery-tail) / (var(--gallery-curve-end) * var(--gallery-curve-end)))
     * var(--gallery-curve-end) / var(--gallery-span)
   );
+  --gallery-track: calc(var(--gallery-curved-track) * var(--gallery-curve-weight)
+    + var(--gallery-relative) / var(--gallery-span) * (1 - var(--gallery-curve-weight)));
   --gallery-reference-x: calc(var(--gallery-initial-x)
-    + (var(--gallery-reference-travel) + var(--gallery-right-correction)) * var(--gallery-track)
+    + var(--gallery-travel) * var(--gallery-track)
     + var(--gallery-tail) * var(--gallery-tail) * var(--gallery-last-width) * 0.6);
   --gallery-reference-y: calc(245 + var(--gallery-vertical-offset)
     - var(--gallery-slope) * 2.75 * var(--gallery-relative) / var(--gallery-span));
@@ -242,7 +245,7 @@ html:has(.project-gallery__dialog[open]) { overflow-y: hidden; }
 }
 
 @media (max-width: 680px) {
-  .project-gallery__viewport { aspect-ratio: 4 / 3; }
+  .project-gallery__viewport { aspect-ratio: 1.55; }
 
   .project-gallery__scene {
     --gallery-span: calc(var(--gallery-visible-count) - 5);
