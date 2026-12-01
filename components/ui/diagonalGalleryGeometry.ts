@@ -29,6 +29,62 @@ export const backgroundExit = 12;
 export const foregroundBuffer = 2;
 export const minimumPoolSize = backgroundExit + foregroundBuffer + 2;
 
+export function readGalleryProjection(scene: HTMLElement, wave: { strength: number; spread: number; spacing: number; perspectiveGain: number }) {
+  const style = getComputedStyle(scene);
+  const read = (name: string) => Number(style.getPropertyValue(`--gallery-${name}`));
+  const span = read("span");
+  const curveEnd = read("curve-end");
+  const curveWeight = read("curve-weight");
+  const start = read("start-center");
+  const travel = read("travel");
+  const lens = read("lens");
+  const halfWidth = read("half-width");
+  const height = read("reference-height");
+  const { width, height: viewportHeight } = scene.getBoundingClientRect();
+  const unit = width / 850;
+  const perspective = lens * unit;
+  const slope = galleryGeometry.diagonalSlope * 2.75;
+  const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
+  const smooth = (value: number) => value * value * (3 - 2 * value);
+
+  // Same projection as the initial CSS layout, with only numeric transforms updated during motion.
+  return (relative: number, waveOffset: number) => {
+    const position = relative / span;
+    const curvePosition = clamp(relative, -3, span);
+    const tail = Math.max(0, relative - span);
+    const curvedTrack = (curvePosition / (1 + curvePosition * galleryGeometry.progressiveCompression)
+      + tail / (curveEnd * curveEnd)) * curveEnd / span;
+    const track = curvedTrack * curveWeight + position * (1 - curveWeight);
+    const ramp = clamp((track - 0.4) / 0.6);
+    const backgroundDistance = 0.6 * ramp ** 3 * (1 - ramp / 2) + Math.max(0, track - 1);
+    const compressed = track - galleryGeometry.backgroundCompression * backgroundDistance;
+    const center = start + travel * compressed;
+    const wavePosition = clamp(center / 850);
+    const inset = clamp((Math.min(wavePosition, 1 - wavePosition) - 0.14) / 0.14);
+    const gain = wave.perspectiveGain * waveOffset ** 2 * smooth(inset);
+    const baseTurn = galleryGeometry.foregroundTurn
+      + (galleryGeometry.backgroundTurn - galleryGeometry.foregroundTurn) * smooth(clamp(position));
+    const turn = baseTurn * (1 + gain);
+    const radians = turn * Math.PI / 180;
+    const depth = 1 + galleryGeometry.depth * relative;
+    const wingDepth = halfWidth * Math.sin(radians) / lens;
+    const wingWidth = halfWidth * Math.cos(radians);
+    const left = wingWidth / (depth + wingDepth);
+    const right = wingWidth / (depth - wingDepth);
+    const projectedHeight = height / (depth - Math.abs(wingDepth));
+    const spacingPosition = clamp((wavePosition - 0.18) / 0.64);
+    const strength = waveOffset * wave.strength;
+    const spacingOffset = strength * wave.spacing * 850 * 0.64 / Math.PI
+      * Math.sin(spacingPosition * Math.PI) ** 2;
+    const waveY = strength * Math.sin(wavePosition * Math.PI) ** (1 / wave.spread)
+      * Math.min(viewportHeight * 0.06, 56);
+    const x = (center + (left - right) / 2 + spacingOffset) * unit - width / 2;
+    const y = (slope * (1 - compressed - spacingOffset / travel) + projectedHeight / 2) * unit
+      - viewportHeight / 2 + waveY;
+    return `translate3d(${x}px,${y}px,0) perspective(${perspective}px) translateZ(${perspective * (1 - depth)}px) rotateY(${-turn}deg) rotateX(${galleryGeometry.rotateX}deg)`;
+  };
+}
+
 export const gallerySceneStyle = {
   "--gallery-progress": 0,
   "--gallery-foreground-turn": `${galleryGeometry.foregroundTurn}deg`,

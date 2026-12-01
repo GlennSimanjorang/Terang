@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useMotionValue, useReducedMotion } from "motion/react";
 import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import type { GalleryItem } from "@/data/projectGallery";
-import { backgroundExit, foregroundBuffer, foregroundExit, gallerySceneStyle, minimumPoolSize } from "./diagonalGalleryGeometry";
+import { backgroundExit, foregroundBuffer, foregroundExit, gallerySceneStyle, minimumPoolSize, readGalleryProjection } from "./diagonalGalleryGeometry";
 
 type GalleryLabels = Readonly<{
   instruction: string;
@@ -28,6 +28,7 @@ const elasticMotion = {
   strength: 0.75,
   spread: 0.55,
   spacing: 0.1,
+  perspectiveGain: 0.15,
   referenceSpeed: 7,
   verticalSteering: 0.35,
   recoveryRate: 22,
@@ -37,6 +38,7 @@ const sceneStyle = {
   "--gallery-wave-strength": elasticMotion.strength,
   "--gallery-wave-spread": elasticMotion.spread,
   "--gallery-elastic-spacing": elasticMotion.spacing,
+  "--gallery-motion-perspective-gain": elasticMotion.perspectiveGain,
 };
 
 const slotInWindow = (index: number, firstSlot: number, size: number) =>
@@ -146,6 +148,7 @@ export function DiagonalGallery({ items, labels }: {
   const inView = useRef(true);
   const viewport = useRef<HTMLDivElement>(null);
   const scene = useRef<HTMLDivElement>(null);
+  const renderProjection = useRef<(() => void) | null>(null);
   const dragSensitivity = useRef(76);
   const [warmImages, setWarmImages] = useState(false);
   const [preview, setPreview] = useState<GalleryItem | null>(null);
@@ -168,7 +171,7 @@ export function DiagonalGallery({ items, labels }: {
     target.current = progress.get();
     if (resetWave) {
       wave.current = { offset: 0, speed: 0 };
-      scene.current?.style.removeProperty("--gallery-wave");
+      renderProjection.current?.();
     }
   }, [progress]);
 
@@ -216,7 +219,6 @@ export function DiagonalGallery({ items, labels }: {
         }
       }
 
-      if (next !== current) progress.set(next);
       const response = wave.current;
       const previousOffset = response.offset;
       const input = reducedMotion ? 0 : dragging ? drag.waveInput : coastInput;
@@ -236,9 +238,8 @@ export function DiagonalGallery({ items, labels }: {
         response.offset = 0;
         response.speed = 0;
       }
-      if (response.offset !== previousOffset) {
-        scene.current?.style.setProperty("--gallery-wave", String(response.offset));
-      }
+      if (next !== current) progress.set(next);
+      else if (response.offset !== previousOffset) renderProjection.current?.();
       const restingWave = dragging ? input : 0;
       if (coasting.current || next !== destination || response.offset !== restingWave || response.speed !== 0) {
         lastFrame.current = now;
@@ -281,7 +282,8 @@ export function DiagonalGallery({ items, labels }: {
 
   useLayoutEffect(() => {
     const element = scene.current;
-    if (!element) return;
+    const viewportElement = viewport.current;
+    if (!element || !viewportElement) return;
     const planes = Array.from(element.children) as HTMLButtonElement[];
     const focusVisibility = new IntersectionObserver((entries) => {
       entries.forEach(({ target, intersectionRatio }) => {
@@ -291,6 +293,7 @@ export function DiagonalGallery({ items, labels }: {
     planes.forEach((plane) => focusVisibility.observe(plane));
     let firstSlot: number | undefined;
     let slots: number[] = [];
+    let project = readGalleryProjection(element, elasticMotion);
 
     // Both ends of the slot window sit beyond the visible path. Recycled
     // planes have no box until they return near the clipped viewport.
@@ -302,7 +305,6 @@ export function DiagonalGallery({ items, labels }: {
         firstSlot = windowStart;
         slots = planes.map((_, index) => canLoop ? slotInWindow(index, windowStart, poolSize) : index);
       }
-      element.style.setProperty("--gallery-progress", String(value));
       planes.forEach((plane, index) => {
         const slot = slots[index];
         if (moved && plane.style.getPropertyValue("--gallery-index") !== String(slot)) {
@@ -310,6 +312,7 @@ export function DiagonalGallery({ items, labels }: {
         }
         const distance = slot - value;
         const hidden = distance <= -foregroundExit || distance >= backgroundExit;
+        if (!hidden) plane.style.transform = project(distance, wave.current.offset);
         if (plane.hasAttribute("data-offscreen") === hidden) return;
         plane.style.display = hidden ? "none" : "";
         plane.toggleAttribute("data-offscreen", hidden);
@@ -317,8 +320,18 @@ export function DiagonalGallery({ items, labels }: {
     };
 
     render();
+    element.setAttribute("data-projected", "");
+    renderProjection.current = render;
     const unsubscribe = progress.on("change", render);
+    const resize = new ResizeObserver(() => {
+      project = readGalleryProjection(element, elasticMotion);
+      render();
+    });
+    resize.observe(viewportElement);
     return () => {
+      element.removeAttribute("data-projected");
+      renderProjection.current = null;
+      resize.disconnect();
       unsubscribe();
       focusVisibility.disconnect();
     };
