@@ -29,6 +29,7 @@ export const foregroundExit = 1.1;
 export const backgroundExit = 12;
 export const foregroundBuffer = 2;
 export const minimumPoolSize = backgroundExit + foregroundBuffer + 2;
+export const maxWaveDisplacement = 135;
 
 export function readGalleryProjection(scene: HTMLElement, wave: { strength: number; spread: number; spacing: number; perspectiveGain: number }) {
   const style = getComputedStyle(scene);
@@ -80,8 +81,8 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
     const center = start + travel * compressed;
     const wavePosition = clamp(center / 850);
     const inset = clamp((Math.min(wavePosition, 1 - wavePosition) - 0.14) / 0.14);
-    // Preserve the approved spacing and perspective limits during stronger vertical pulls.
-    const boundedWave = clamp(waveOffset, -1, 1);
+    // Only spacing and perspective use the original normalized range. Vertical travel uses pixels.
+    const boundedWave = clamp(waveOffset / 100, -1, 1);
     const gain = wave.perspectiveGain * boundedWave ** 2 * smooth(inset);
     const baseTurn = foregroundTurn
       + (galleryGeometry.backgroundTurn - foregroundTurn) * smooth(clamp(position));
@@ -94,14 +95,27 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
     const right = wingWidth / (depth - wingDepth);
     const projectedHeight = height / (depth - Math.abs(wingDepth));
     const spacingPosition = clamp((wavePosition - 0.18) / 0.64);
-    const strength = waveOffset * wave.strength;
     const spacingOffset = boundedWave * wave.strength * wave.spacing * 850 * 0.64 / Math.PI
       * Math.sin(spacingPosition * Math.PI) ** 2;
-    const waveY = strength * Math.sin(wavePosition * Math.PI) ** (1 / wave.spread)
-      * Math.min(viewportHeight * 0.06, 56);
+    const waveY = waveOffset * Math.sin(wavePosition * Math.PI) ** (1 / wave.spread);
     const x = (center + (left - right) / 2 + spacingOffset) * unit - width / 2;
-    const y = (slope * (1 - compressed - spacingOffset / travel) + projectedHeight / 2) * unit
-      - viewportHeight / 2 + waveY;
+    const restWingDepth = gain === 0 ? wingDepth : halfWidth * Math.sin(baseTurn * Math.PI / 180) / lens;
+    const restHeight = height / (depth - Math.abs(restWingDepth));
+    const restY = (slope * (1 - compressed) + restHeight / 2) * unit - viewportHeight / 2;
+    const projectionOffset = ((projectedHeight - restHeight) / 2 - slope * spacingOffset / travel) * unit;
+    const displacement = clamp(waveY + projectionOffset, -maxWaveDisplacement, maxWaveDisplacement);
+
+    // Keep the projected lower edge inside the rail boundary. Cards already
+    // clipped at rest retain their resting clearance as the wave pushes down.
+    const restBottom = restY + viewportHeight / 2 + restHeight * unit / 2;
+    const bottomAtRestCenter = restY + viewportHeight / 2 + projectedHeight * unit / 2;
+    const downwardLimit = Math.max(0, Math.max(viewportHeight, restBottom) - bottomAtRestCenter);
+    const knee = Math.min(downwardLimit * 0.25, 12);
+    const remaining = Math.max(0, downwardLimit + knee - displacement);
+    const visibleDisplacement = knee > 0 && displacement > downwardLimit - knee
+      ? downwardLimit - remaining ** 2 / (4 * knee)
+      : Math.min(displacement, downwardLimit);
+    const y = restY + visibleDisplacement;
     return `translate3d(${x}px,${y}px,0) perspective(${perspective}px) translateZ(${perspective * (1 - depth)}px) rotateY(${-turn}deg) rotateX(${galleryGeometry.rotateX}deg)`;
   };
   return { project, pixelsPerSlot };

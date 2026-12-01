@@ -56,10 +56,16 @@
 .project-gallery {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  isolation: isolate;
   padding-block: 76px 64px;
   background: #080808;
   color: #f4f2ed;
   font-family: "Inter", sans-serif;
+}
+
+.project-gallery:has(> .project-gallery__viewport[data-wave-up]) {
+  overflow: clip;
+  --gallery-title-order: 0;
 }
 
 .project-gallery__intro { grid-area: 1 / 1; }
@@ -67,7 +73,7 @@
 .project-gallery__title {
   grid-area: 2 / 1;
   align-self: start;
-  z-index: 1;
+  z-index: var(--gallery-title-order, 2);
   pointer-events: none;
 }
 
@@ -96,6 +102,7 @@
 
 .project-gallery__viewport {
   position: relative;
+  z-index: 1;
   grid-area: 2 / 1;
   container-type: size;
   aspect-ratio: 850 / 465;
@@ -103,6 +110,12 @@
   touch-action: pan-y pinch-zoom;
   user-select: none;
   cursor: grab;
+}
+
+/* Keep the lower edge at the instruction rail while the photos cross the heading. */
+.project-gallery__viewport[data-wave-up] {
+  overflow-y: visible;
+  clip-path: inset(-135px 0 0);
 }
 
 .project-gallery__scene {

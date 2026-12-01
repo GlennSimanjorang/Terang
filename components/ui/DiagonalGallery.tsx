@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useMotionValue, useReducedMotion } from "motion/react";
 import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import type { GalleryItem } from "@/data/projectGallery";
-import { backgroundExit, foregroundBuffer, foregroundExit, gallerySceneStyle, minimumPoolSize, readGalleryProjection } from "./diagonalGalleryGeometry";
+import { backgroundExit, foregroundBuffer, foregroundExit, gallerySceneStyle, maxWaveDisplacement, minimumPoolSize, readGalleryProjection } from "./diagonalGalleryGeometry";
 
 type GalleryLabels = Readonly<{
   instruction: string;
@@ -23,7 +23,7 @@ const maxSettleSpeed = 14;
 const releaseSampleWindow = 100;
 const releaseIdleDecay = 70;
 const maxReleaseSpeed = 10;
-const friction = -30 * Math.log(0.96);
+const friction = -30 * Math.log(0.97);
 const stopSpeed = 0.05;
 const dragPower = 1.35;
 const dragResistance = 0.25;
@@ -35,12 +35,9 @@ const elasticMotion = {
   spacing: 0.1,
   perspectiveGain: 0.15,
   responseRate: 22 - dragResistance * 14,
-  recoveryRate: 3.5,
-  referenceLimit: 100,
+  recoveryRate: 1.2,
 };
 const waveInputGain = 1.5 * dragPower;
-const maxWaveDisplacement = elasticMotion.referenceLimit * dragPower;
-const maxWaveOffset = maxWaveDisplacement / elasticMotion.referenceLimit;
 const sceneStyle = {
   ...gallerySceneStyle,
   "--gallery-wave-strength": elasticMotion.strength,
@@ -210,8 +207,8 @@ export function DiagonalGallery({ items, labels }: {
         target.current = destination;
         const remainingSpeed = speedDifference * decay;
         velocity.current = autoplaySpeed + remainingSpeed;
-        next = current + clamp(destination - current, -maxFrameStep, maxFrameStep);
-        if (Math.abs(remainingSpeed) < (autoReady ? 0.001 : stopSpeed) && next === destination) {
+        next = destination;
+        if (Math.abs(remainingSpeed) < (autoReady ? 0.001 : stopSpeed)) {
           coasting.current = false;
           velocity.current = 0;
           if (autoReady) autoplayElapsed.current = autoplay.rampSeconds;
@@ -250,15 +247,15 @@ export function DiagonalGallery({ items, labels }: {
         const retention = 0.8 ** samples;
         const impulse = drag.waveDelta * (1 - retention) / (0.2 * samples);
         drag.waveInput = clamp(drag.waveInput * retention
-          + impulse * waveInputGain / elasticMotion.referenceLimit, -maxWaveOffset, maxWaveOffset);
+          + impulse * waveInputGain, -maxWaveDisplacement, maxWaveDisplacement);
         drag.waveDelta = 0;
         drag.waveDuration = 0;
       }
       const previousOffset = wave.current;
       const input = reducedMotion ? 0 : drag ? drag.waveInput : 0;
-      const rate = drag ? elasticMotion.responseRate : elasticMotion.recoveryRate;
+      const rate = dragging ? elasticMotion.responseRate : elasticMotion.recoveryRate;
       const offset = previousOffset + (input - previousOffset) * -Math.expm1(-rate * elapsed);
-      wave.current = reducedMotion || Math.abs(offset - input) < 0.001 ? input : offset;
+      wave.current = reducedMotion || Math.abs(offset - input) < 0.1 ? input : offset;
       if (next !== current) progress.set(next);
       else if (wave.current !== previousOffset) renderProjection.current?.();
       if (autoReady || coasting.current || next !== destination || wave.current !== input) {
@@ -341,6 +338,7 @@ export function DiagonalGallery({ items, labels }: {
     // planes have no box until they return near the clipped viewport.
     const render = () => {
       const value = progress.get();
+      viewportElement.toggleAttribute("data-wave-up", wave.current < 0);
       const windowStart = Math.floor(value) - foregroundBuffer;
       const moved = firstSlot !== windowStart;
       if (moved) {
@@ -452,15 +450,11 @@ export function DiagonalGallery({ items, labels }: {
       return;
     }
 
-    if (event.type !== "pointerup") {
-      stop(false);
-      schedule();
-      return;
-    }
-
     // Release from the rendered position so the outstanding drag target cannot cause a jump.
     target.current = progress.get();
-    velocity.current = reducedMotion ? 0 : -estimateDragVelocity(drag, event.timeStamp);
+    velocity.current = !reducedMotion && event.type === "pointerup"
+      ? -estimateDragVelocity(drag, event.timeStamp)
+      : 0;
     coasting.current = !reducedMotion;
     lastFrame.current = performance.now();
     schedule();
