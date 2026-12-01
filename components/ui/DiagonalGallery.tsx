@@ -25,17 +25,22 @@ const releaseIdleDecay = 70;
 const maxReleaseSpeed = 10;
 const friction = -30 * Math.log(0.96);
 const stopSpeed = 0.05;
-const horizontalTimeConstant = 0.0625;
+const dragPower = 1.35;
+const dragResistance = 0.25;
+const horizontalTimeConstant = 0.025 + dragResistance * 0.1;
 const autoplay = { pixelsPerSecond: 60, rampSeconds: 0.6 };
 const elasticMotion = {
   strength: 0.75,
   spread: 0.55,
   spacing: 0.1,
   perspectiveGain: 0.15,
-  responseRate: 14,
+  responseRate: 22 - dragResistance * 14,
   recoveryRate: 3.5,
   referenceLimit: 100,
 };
+const waveInputGain = 1.5 * dragPower;
+const maxWaveDisplacement = elasticMotion.referenceLimit * dragPower;
+const maxWaveOffset = maxWaveDisplacement / elasticMotion.referenceLimit;
 const sceneStyle = {
   ...gallerySceneStyle,
   "--gallery-wave-strength": elasticMotion.strength,
@@ -245,7 +250,7 @@ export function DiagonalGallery({ items, labels }: {
         const retention = 0.8 ** samples;
         const impulse = drag.waveDelta * (1 - retention) / (0.2 * samples);
         drag.waveInput = clamp(drag.waveInput * retention
-          + impulse * elasticMotion.strength * 2 / elasticMotion.referenceLimit, -1, 1);
+          + impulse * waveInputGain / elasticMotion.referenceLimit, -maxWaveOffset, maxWaveOffset);
         drag.waveDelta = 0;
         drag.waveDuration = 0;
       }

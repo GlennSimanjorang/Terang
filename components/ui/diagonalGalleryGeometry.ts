@@ -80,7 +80,9 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
     const center = start + travel * compressed;
     const wavePosition = clamp(center / 850);
     const inset = clamp((Math.min(wavePosition, 1 - wavePosition) - 0.14) / 0.14);
-    const gain = wave.perspectiveGain * waveOffset ** 2 * smooth(inset);
+    // Preserve the approved spacing and perspective limits during stronger vertical pulls.
+    const boundedWave = clamp(waveOffset, -1, 1);
+    const gain = wave.perspectiveGain * boundedWave ** 2 * smooth(inset);
     const baseTurn = foregroundTurn
       + (galleryGeometry.backgroundTurn - foregroundTurn) * smooth(clamp(position));
     const turn = clamp(baseTurn * (1 + gain), -maxTurn, maxTurn);
@@ -93,7 +95,7 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
     const projectedHeight = height / (depth - Math.abs(wingDepth));
     const spacingPosition = clamp((wavePosition - 0.18) / 0.64);
     const strength = waveOffset * wave.strength;
-    const spacingOffset = strength * wave.spacing * 850 * 0.64 / Math.PI
+    const spacingOffset = boundedWave * wave.strength * wave.spacing * 850 * 0.64 / Math.PI
       * Math.sin(spacingPosition * Math.PI) ** 2;
     const waveY = strength * Math.sin(wavePosition * Math.PI) ** (1 / wave.spread)
       * Math.min(viewportHeight * 0.06, 56);
