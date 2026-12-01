@@ -1,7 +1,7 @@
-import { DiagonalGallery } from "@/components/ui/DiagonalGallery";
 import { getProjectGalleryItems } from "@/data/projectGallery";
 import type { getDictionary } from "@/lib/i18n";
 import type { Locale } from "@/types/i18n";
+import { ProjectCarousel } from "./ProjectCarousel";
 import "./project-gallery.css";
 
 type ProjectGalleryProps = Readonly<{
@@ -15,13 +15,11 @@ export function ProjectGallery({ locale, content }: ProjectGalleryProps) {
 
   return (
     <section className="project-gallery" id="project-gallery" aria-labelledby="project-gallery-heading">
-      <div className="project-gallery__inner project-gallery__intro">
+      <div className="project-gallery__inner">
         <p className="project-gallery__eyebrow">{content.eyebrow}</p>
-      </div>
-      <div className="project-gallery__inner project-gallery__title">
         <h2 className="project-gallery__heading" id="project-gallery-heading">{content.heading}</h2>
       </div>
-      <DiagonalGallery items={items} labels={content} />
+      <ProjectCarousel items={items} labels={content} />
     </section>
   );
 }

@@ -2149,9 +2149,14 @@ button { color: inherit; font: inherit; }
   max-width: 100%;
   margin-top: 23px;
   color: #f4f2ed;
+}
+
+.clients-trust__heading,
+.project-gallery__heading {
   font-size: 44px;
   font-weight: 700;
   line-height: 53px;
+  letter-spacing: normal;
 }
 
 .clients-trust__introduction {
@@ -2283,7 +2288,9 @@ button { color: inherit; font: inherit; }
   .clients-trust { padding-block: 56px 64px; }
   .clients-trust__inner,
   .clients-trust__logos { width: calc(100% - 64px); }
-  .clients-trust__heading { width: 100%; font-size: clamp(34px, 4.5vw, 44px); line-height: 1.2; }
+  .clients-trust__heading { width: 100%; }
+  .clients-trust__heading,
+  .project-gallery__heading { font-size: clamp(34px, 4.5vw, 44px); line-height: 1.2; }
   .logo-marquee { --logo-height: 44px; --logo-gap: 72px; }
   .clients-trust__logo-placeholder { justify-content: center; padding-inline: 8px; font-size: 8px; }
   .clients-trust__logo-placeholder--image { padding: 0; }
@@ -2294,7 +2301,9 @@ button { color: inherit; font: inherit; }
   .clients-trust__inner,
   .clients-trust__logos { width: calc(100% - 40px); }
   .clients-trust__eyebrow { font-size: 10px; line-height: 14px; }
-  .clients-trust__heading { margin-top: 18px; font-size: clamp(32px, 9vw, 42px); line-height: 1.12; }
+  .clients-trust__heading { margin-top: 18px; }
+  .clients-trust__heading,
+  .project-gallery__heading { font-size: clamp(32px, 9vw, 42px); line-height: 1.12; }
   .clients-trust__introduction { margin-top: 14px; font-size: 13px; line-height: 1.5; }
   .clients-trust__logos-label { margin-top: 22px; font-size: 8px; }
   .clients-trust__logos { gap: 22px; margin-top: 22px; }
