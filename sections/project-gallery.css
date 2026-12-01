@@ -51,6 +51,7 @@
 }
 
 .project-gallery__scene {
+  --gallery-wave: 0;
   --reference-unit: calc(100cqw / 850);
   --gallery-span: calc(var(--gallery-visible-count) - 1);
   --gallery-responsive-size: 1;
@@ -63,6 +64,9 @@
   --gallery-perspective: calc(var(--gallery-lens) * var(--reference-unit));
   --gallery-card-width: calc(var(--gallery-reference-width) * var(--reference-unit));
   --gallery-half-width: calc(var(--gallery-reference-width) / 2);
+  --gallery-start-wing: calc(var(--gallery-half-width) * sin(var(--gallery-foreground-turn)) / var(--gallery-lens));
+  --gallery-first-width: calc(2 * var(--gallery-half-width) * cos(var(--gallery-foreground-turn))
+    / (1 - var(--gallery-start-wing) * var(--gallery-start-wing)));
   --gallery-end-half-width: calc(var(--gallery-half-width) * cos(var(--gallery-background-turn)));
   --gallery-end-wing: calc(var(--gallery-half-width) * sin(var(--gallery-background-turn)) / var(--gallery-lens));
   --gallery-end-depth: calc(1 + var(--gallery-span) * var(--gallery-depth));
@@ -72,9 +76,10 @@
     + var(--gallery-end-half-width) / (var(--gallery-end-depth) + var(--gallery-end-wing))
   );
   --gallery-initial-x: 16;
-  --gallery-travel: calc(850 - var(--gallery-last-width) - var(--gallery-initial-x));
+  --gallery-start-center: calc(var(--gallery-initial-x) + var(--gallery-first-width) / 2);
+  --gallery-travel: calc(850 - var(--gallery-last-width) / 2 - var(--gallery-start-center));
   /* Higher spacing gives the middle and rear slots more of the fixed viewport span. */
-  --gallery-curve-weight: calc(0.8 * 0.93 * 0.93 / var(--gallery-spacing));
+  --gallery-curve-weight: calc(0.95 * 0.93 * 0.93 / var(--gallery-spacing));
   --gallery-reference-top: calc(245 + var(--gallery-vertical-offset) - var(--gallery-slope) * 2.75);
   position: absolute;
   inset: 0;
@@ -83,7 +88,8 @@
 
 .project-gallery__plane {
   --gallery-relative: calc(var(--gallery-index) - var(--gallery-progress));
-  --gallery-turn-position: clamp(0, var(--gallery-relative) / var(--gallery-span), 1);
+  --gallery-position: calc(var(--gallery-relative) / var(--gallery-span));
+  --gallery-turn-position: clamp(0, var(--gallery-position), 1);
   /* Smoothstep gives the turn a flat tangent at either end of the visible path. */
   --gallery-turn-mix: calc(var(--gallery-turn-position) * var(--gallery-turn-position)
     * (3 - 2 * var(--gallery-turn-position)));
@@ -92,23 +98,37 @@
   --gallery-wing-depth: calc(var(--gallery-half-width) * sin(var(--gallery-turn)) / var(--gallery-lens));
   --gallery-curve-position: clamp(-3, var(--gallery-relative), var(--gallery-span));
   --gallery-tail: max(0, var(--gallery-relative) - var(--gallery-span));
-  /* Keep the reference curve through the last slot, then smoothly clear the right edge. */
+  /* Continue at the final tangent so extra cards can fill the compressed rear. */
   --gallery-curved-track: calc(
     (var(--gallery-curve-position) / (1 + var(--gallery-curve-position) * var(--gallery-compression))
     + var(--gallery-tail) / (var(--gallery-curve-end) * var(--gallery-curve-end)))
     * var(--gallery-curve-end) / var(--gallery-span)
   );
   --gallery-track: calc(var(--gallery-curved-track) * var(--gallery-curve-weight)
-    + var(--gallery-relative) / var(--gallery-span) * (1 - var(--gallery-curve-weight)));
-  --gallery-reference-x: calc(var(--gallery-initial-x)
-    + var(--gallery-travel) * var(--gallery-track)
-    + var(--gallery-tail) * var(--gallery-tail) * var(--gallery-last-width) * 0.6);
-  --gallery-reference-y: calc(245 + var(--gallery-vertical-offset)
-    - var(--gallery-slope) * 2.75 * var(--gallery-relative) / var(--gallery-span));
+    + var(--gallery-position) * (1 - var(--gallery-curve-weight)));
+  /* Integrate a smooth spacing reduction over the rear 60% of the path. */
+  --gallery-compression-ramp: clamp(0, (var(--gallery-track) - 0.4) / 0.6, 1);
+  --gallery-background-distance: calc(0.6 * pow(var(--gallery-compression-ramp), 3)
+    * (1 - var(--gallery-compression-ramp) / 2) + max(0, var(--gallery-track) - 1));
+  --gallery-compressed-track: calc(var(--gallery-track)
+    - var(--gallery-background-compression) * var(--gallery-background-distance));
   --gallery-depth-factor: calc(1 + var(--gallery-depth) * var(--gallery-relative));
-  /* Pin the projected top-left corner as the nearer edge changes sides. */
   --gallery-left-wing: calc(var(--gallery-half-width) * cos(var(--gallery-turn))
     / (var(--gallery-depth-factor) + var(--gallery-wing-depth)));
+  --gallery-right-wing: calc(var(--gallery-half-width) * cos(var(--gallery-turn))
+    / (var(--gallery-depth-factor) - var(--gallery-wing-depth)));
+  /* Size the path between the edge cards and place each card by its projected width. */
+  --gallery-center-x: calc(var(--gallery-start-center)
+    + var(--gallery-travel) * var(--gallery-compressed-track));
+  --gallery-reference-x: calc(var(--gallery-center-x)
+    - (var(--gallery-left-wing) + var(--gallery-right-wing)) / 2);
+  --gallery-wave-position: clamp(0, var(--gallery-center-x) / 850, 1);
+  --gallery-wave-envelope: pow(max(0, sin(var(--gallery-wave-position) * 180deg)),
+    calc(1 / var(--gallery-wave-spread)));
+  --gallery-wave-y: calc(var(--gallery-wave) * var(--gallery-wave-strength)
+    * var(--gallery-wave-envelope) * min(6cqh, 56px));
+  --gallery-reference-y: calc(245 + var(--gallery-vertical-offset)
+    - var(--gallery-slope) * 2.75 * var(--gallery-compressed-track));
   --gallery-projected-height: calc(var(--gallery-reference-height) /
     (var(--gallery-depth-factor) - max(var(--gallery-wing-depth), -1 * var(--gallery-wing-depth))));
   position: absolute;
@@ -122,7 +142,7 @@
   transform: translate3d(
     calc((var(--gallery-reference-x) + var(--gallery-left-wing)) * var(--reference-unit) - 50cqw),
     calc((var(--gallery-reference-y) - var(--gallery-reference-top) + var(--gallery-projected-height) / 2)
-      * var(--reference-unit) - 50cqh),
+      * var(--reference-unit) - 50cqh + var(--gallery-wave-y)),
     0
   ) perspective(var(--gallery-perspective)) translate3d(
     0, 0, calc(var(--gallery-perspective) * (1 - var(--gallery-depth-factor)))

@@ -7,9 +7,10 @@ export const galleryGeometry = {
   perspective: 1200,
   transformOriginX: 0.5,
   diagonalSlope: 70,
-  progressiveCompression: 0.15,
+  progressiveCompression: 0.2,
+  backgroundCompression: 0.3,
   spacing: 108,
-  depth: 0.09,
+  depth: 0.13,
   imageSize: 1,
   imageWidth: 0.82,
   visibleImageCount: 8,
@@ -24,7 +25,7 @@ export const galleryGeometry = {
 
 // Past these distances the complete projected photo clears the canvas.
 export const foregroundExit = 1.1;
-export const backgroundExit = 10;
+export const backgroundExit = 12;
 export const foregroundBuffer = 2;
 export const minimumPoolSize = backgroundExit + foregroundBuffer + 2;
 
@@ -37,6 +38,7 @@ export const gallerySceneStyle = {
   "--gallery-camera-distance": galleryGeometry.perspective,
   "--gallery-slope": galleryGeometry.diagonalSlope,
   "--gallery-compression": galleryGeometry.progressiveCompression,
+  "--gallery-background-compression": galleryGeometry.backgroundCompression,
   "--gallery-spacing": galleryGeometry.spacing / 100,
   "--gallery-depth": galleryGeometry.depth,
   "--gallery-size": galleryGeometry.imageSize,

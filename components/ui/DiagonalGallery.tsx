@@ -24,6 +24,18 @@ const releaseIdleDecay = 70;
 const maxReleaseSpeed = 10;
 const friction = 7;
 const stopSpeed = 0.05;
+const elasticMotion = {
+  strength: 0.75,
+  spread: 0.55,
+  referenceSpeed: 7,
+  verticalSteering: 0.35,
+  recoveryRate: 22,
+};
+const sceneStyle = {
+  ...gallerySceneStyle,
+  "--gallery-wave-strength": elasticMotion.strength,
+  "--gallery-wave-spread": elasticMotion.spread,
+};
 
 const slotInWindow = (index: number, firstSlot: number, size: number) =>
   index + Math.ceil((firstSlot - index) / size) * size;
@@ -67,21 +79,22 @@ type DragGesture = {
   startY: number;
   startProgress: number;
   pixelsPerItem: number;
-  samples: { x: number; time: number }[];
+  samples: { x: number; y: number; time: number }[];
+  waveInput: number;
   dragging: boolean;
 };
 
-function recordSample(drag: DragGesture, x: number, time: number) {
+function recordSample(drag: DragGesture, x: number, y: number, time: number) {
   const { samples } = drag;
   const previous = samples.at(-1);
-  if (previous && time < previous.time) return;
-  if (previous?.time === time) previous.x = x;
-  else samples.push({ x, time });
+  if (previous && (time < previous.time || (x === previous.x && y === previous.y))) return;
+  if (previous?.time === time) Object.assign(previous, { x, y });
+  else samples.push({ x, y, time });
   // Retain the sample immediately before the window so sparse events still have a baseline.
   while (samples.length > 2 && time - samples[1].time > releaseSampleWindow) samples.shift();
 }
 
-function estimateReleaseVelocity(drag: DragGesture, releaseTime: number) {
+function estimateDragVelocity(drag: DragGesture, axis: "x" | "y", releaseTime?: number) {
   const { samples, pixelsPerItem } = drag;
   const last = samples.at(-1);
   if (!last) return 0;
@@ -90,7 +103,7 @@ function estimateReleaseVelocity(drag: DragGesture, releaseTime: number) {
   let direction = 0;
   for (let index = samples.length - 2; index >= 0; index--) {
     const sample = samples[index];
-    const movement = samples[index + 1].x - sample.x;
+    const movement = samples[index + 1][axis] - sample[axis];
     if (Math.abs(movement) > 1) {
       const sign = Math.sign(movement);
       if (direction && direction !== sign) break;
@@ -99,9 +112,18 @@ function estimateReleaseVelocity(drag: DragGesture, releaseTime: number) {
     first = sample;
   }
 
-  const speed = (first.x - last.x) * 1000 / (Math.max(12, last.time - first.time) * pixelsPerItem);
-  const idle = Math.max(0, releaseTime - last.time);
+  const speed = (last[axis] - first[axis]) * 1000 / (Math.max(12, last.time - first.time) * pixelsPerItem);
+  const idle = releaseTime === undefined ? 0 : Math.max(0, releaseTime - last.time);
+  if (idle >= releaseSampleWindow) return 0;
   return clamp(speed, -maxReleaseSpeed, maxReleaseSpeed) * Math.exp(-idle / releaseIdleDecay);
+}
+
+function getWaveInput(xSpeed: number, ySpeed: number) {
+  const { referenceSpeed, verticalSteering } = elasticMotion;
+  const mix = clamp(Math.abs(ySpeed) / (Math.abs(xSpeed) * verticalSteering + 0.01), 0, 1);
+  const verticalWeight = mix * mix * (3 - 2 * mix);
+  // Keep the existing horizontal response and steer the same wave with vertical motion.
+  return clamp((-xSpeed * (1 - verticalWeight) + ySpeed * verticalWeight) / referenceSpeed, -1, 1);
 }
 
 export function DiagonalGallery({ items, labels }: {
@@ -115,6 +137,8 @@ export function DiagonalGallery({ items, labels }: {
   const target = useRef(0);
   const velocity = useRef(0);
   const coasting = useRef(false);
+  const coastWave = useRef(0);
+  const wave = useRef({ offset: 0, speed: 0 });
   const frameId = useRef<number | null>(null);
   const lastFrame = useRef<number | null>(null);
   const inView = useRef(true);
@@ -132,13 +156,18 @@ export function DiagonalGallery({ items, labels }: {
   const poolSize = canLoop ? Math.ceil(minimumPoolSize / items.length) * items.length : items.length;
   const hasPlaceholders = items.some((item) => item.placeholder);
 
-  const stop = useCallback(() => {
+  const stop = useCallback((resetWave = true) => {
     if (frameId.current !== null) cancelAnimationFrame(frameId.current);
     frameId.current = null;
     lastFrame.current = null;
     velocity.current = 0;
     coasting.current = false;
+    coastWave.current = 0;
     target.current = progress.get();
+    if (resetWave) {
+      wave.current = { offset: 0, speed: 0 };
+      scene.current?.style.removeProperty("--gallery-wave");
+    }
   }, [progress]);
 
   const schedule = useCallback(() => {
@@ -148,20 +177,24 @@ export function DiagonalGallery({ items, labels }: {
       const current = progress.get();
       let destination = target.current;
       const elapsed = lastFrame.current === null ? 1 / 60 : Math.max(0, (now - lastFrame.current) / 1000);
+      const drag = gesture.current;
+      const dragging = drag?.dragging;
+      const coastInput = coasting.current ? coastWave.current : 0;
       let next = destination;
 
-      if (gesture.current?.dragging) {
-        next = current + clamp(destination - current, -maxFrameStep, maxFrameStep);
+      if (dragging) {
+        next = current;
       } else if (coasting.current) {
-        // Integrate the same exponential over any frame interval. Keep any
-        // pending pointer distance in the shared target when release starts.
+        // Integrate horizontal inertia and decay the release wave with the same clock.
         const decay = Math.exp(-friction * elapsed);
         destination += velocity.current * -Math.expm1(-friction * elapsed) / friction;
         target.current = destination;
         velocity.current *= decay;
+        coastWave.current *= decay;
         next = current + clamp(destination - current, -maxFrameStep, maxFrameStep);
         if (Math.abs(velocity.current) < stopSpeed && next === destination) {
           coasting.current = false;
+          velocity.current = 0;
         }
       } else if (!reducedMotion && inView.current && elapsed > 0) {
         const dt = Math.min(elapsed, 0.04);
@@ -181,8 +214,31 @@ export function DiagonalGallery({ items, labels }: {
         }
       }
 
-      progress.set(next);
-      if (coasting.current || next !== destination) {
+      if (next !== current) progress.set(next);
+      const response = wave.current;
+      const previousOffset = response.offset;
+      const input = reducedMotion ? 0 : dragging ? drag.waveInput : coastInput;
+      if (!reducedMotion && elapsed > 0) {
+        // Critically damped response to signed motion, integrated in the same frame as progress.
+        const rate = elasticMotion.recoveryRate;
+        const error = response.offset - input;
+        const tangent = response.speed + rate * error;
+        const decay = Math.exp(-rate * elapsed);
+        response.offset = input + (error + tangent * elapsed) * decay;
+        response.speed = (response.speed - rate * tangent * elapsed) * decay;
+        if (Math.abs(response.offset - input) < 0.001 && Math.abs(response.speed) < 0.01) {
+          response.offset = input;
+          response.speed = 0;
+        }
+      } else if (reducedMotion) {
+        response.offset = 0;
+        response.speed = 0;
+      }
+      if (response.offset !== previousOffset) {
+        scene.current?.style.setProperty("--gallery-wave", String(response.offset));
+      }
+      const restingWave = dragging ? input : 0;
+      if (coasting.current || next !== destination || response.offset !== restingWave || response.speed !== 0) {
         lastFrame.current = now;
         frameId.current = requestAnimationFrame(tick);
       } else {
@@ -268,7 +324,7 @@ export function DiagonalGallery({ items, labels }: {
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     if (!event.isPrimary || event.button !== 0 || !canLoop || gesture.current) return;
-    stop();
+    stop(false);
     dragged.current = false;
     gesture.current = {
       pointerId: event.pointerId,
@@ -276,26 +332,26 @@ export function DiagonalGallery({ items, labels }: {
       startY: event.clientY,
       startProgress: progress.get(),
       pixelsPerItem: dragSensitivity.current,
-      samples: [{ x: event.clientX, time: event.timeStamp }],
+      samples: [{ x: event.clientX, y: event.clientY, time: event.timeStamp }],
+      waveInput: wave.current.offset,
       dragging: false,
     };
+    if (wave.current.offset !== 0 || wave.current.speed !== 0) schedule();
   }
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
     const drag = gesture.current;
     if (!drag || event.pointerId !== drag.pointerId) return;
-    if (event.pointerType === "mouse" && (event.buttons & 1) === 0) {
-      finishGesture(event);
-      return;
-    }
+    if (event.pointerType === "mouse" && (event.buttons & 1) === 0) return;
     for (const sample of event.nativeEvent.getCoalescedEvents?.() ?? []) {
-      recordSample(drag, sample.clientX, sample.timeStamp);
+      recordSample(drag, sample.clientX, sample.clientY, sample.timeStamp);
     }
-    recordSample(drag, event.clientX, event.timeStamp);
+    recordSample(drag, event.clientX, event.clientY, event.timeStamp);
     const offset = event.clientX - drag.startX;
 
     if (!drag.dragging) {
-      if (Math.abs(offset) < dragThreshold || Math.abs(offset) < Math.abs(event.clientY - drag.startY)) {
+      const verticalTouch = event.pointerType === "touch" && Math.abs(offset) < Math.abs(event.clientY - drag.startY);
+      if (Math.abs(offset) < dragThreshold || verticalTouch) {
         return;
       }
       drag.startX += Math.sign(offset) * dragThreshold;
@@ -306,7 +362,10 @@ export function DiagonalGallery({ items, labels }: {
     }
 
     target.current = drag.startProgress - (event.clientX - drag.startX) / drag.pixelsPerItem;
-    schedule();
+    if (target.current !== progress.get()) progress.set(target.current);
+    // Keep the last pull while the pointer is held. Only release uses sample age.
+    drag.waveInput = getWaveInput(estimateDragVelocity(drag, "x"), estimateDragVelocity(drag, "y"));
+    if (!reducedMotion) schedule();
   }
 
   function finishGesture(event: PointerEvent<HTMLDivElement>) {
@@ -317,19 +376,23 @@ export function DiagonalGallery({ items, labels }: {
     if (!drag.dragging) return;
 
     if (event.type !== "pointerup") {
-      stop();
+      stop(false);
+      schedule();
       return;
     }
 
-    velocity.current = reducedMotion ? 0 : estimateReleaseVelocity(drag, event.timeStamp);
-    coasting.current = !reducedMotion;
+    const xSpeed = estimateDragVelocity(drag, "x", event.timeStamp);
+    const ySpeed = estimateDragVelocity(drag, "y", event.timeStamp);
+    velocity.current = reducedMotion ? 0 : -xSpeed;
+    coastWave.current = reducedMotion ? 0 : getWaveInput(xSpeed, ySpeed);
+    coasting.current = velocity.current !== 0 || coastWave.current !== 0;
     lastFrame.current = performance.now();
     schedule();
   }
 
   function step(direction: -1 | 1) {
     if (gesture.current) return;
-    if (coasting.current) stop();
+    if (coasting.current) stop(false);
     target.current += direction;
     if (reducedMotion) progress.set(target.current);
     else schedule();
@@ -377,7 +440,7 @@ export function DiagonalGallery({ items, labels }: {
           event.stopPropagation();
         }}
       >
-        <div ref={scene} className="project-gallery__scene" style={gallerySceneStyle}>
+        <div ref={scene} className="project-gallery__scene" style={sceneStyle}>
           {Array.from({ length: poolSize }, (_, index) => {
             const item = items[index % items.length];
             const initialSlot = canLoop ? slotInWindow(index, -foregroundBuffer, poolSize) : index;
