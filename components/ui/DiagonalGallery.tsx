@@ -24,6 +24,7 @@ const releaseIdleDecay = 70;
 const maxReleaseSpeed = 10;
 const friction = 7;
 const stopSpeed = 0.05;
+const autoplay = { pixelsPerSecond: 60, rampSeconds: 0.6 };
 const elasticMotion = {
   strength: 0.75,
   spread: 0.55,
@@ -145,7 +146,9 @@ export function DiagonalGallery({ items, labels }: {
   const wave = useRef({ offset: 0, speed: 0 });
   const frameId = useRef<number | null>(null);
   const lastFrame = useRef<number | null>(null);
-  const inView = useRef(true);
+  const inView = useRef(false);
+  const autoplayElapsed = useRef(0);
+  const autoplayPixelsPerSlot = useRef(0);
   const viewport = useRef<HTMLDivElement>(null);
   const scene = useRef<HTMLDivElement>(null);
   const renderProjection = useRef<(() => void) | null>(null);
@@ -165,6 +168,7 @@ export function DiagonalGallery({ items, labels }: {
     if (frameId.current !== null) cancelAnimationFrame(frameId.current);
     frameId.current = null;
     lastFrame.current = null;
+    autoplayElapsed.current = 0;
     velocity.current = 0;
     coasting.current = false;
     coastWave.current = 0;
@@ -184,23 +188,40 @@ export function DiagonalGallery({ items, labels }: {
       const elapsed = lastFrame.current === null ? 1 / 60 : Math.max(0, (now - lastFrame.current) / 1000);
       const drag = gesture.current;
       const dragging = drag?.dragging;
+      const response = wave.current;
+      const autoReady = canLoop && !reducedMotion && inView.current && !document.hidden
+        && !dialog.current?.open && !drag && autoplayPixelsPerSlot.current > 0;
+      const autoplaySpeed = autoReady ? autoplay.pixelsPerSecond / autoplayPixelsPerSlot.current : 0;
       const coastInput = coasting.current ? coastWave.current : 0;
       let next = destination;
 
-      if (dragging) {
+      if (drag) {
         next = current;
       } else if (coasting.current) {
-        // Integrate horizontal inertia and decay the release wave with the same clock.
+        // Keep release velocity at the handoff, then decay its difference from cruising speed.
+        const speedDifference = velocity.current - autoplaySpeed;
         const decay = Math.exp(-friction * elapsed);
-        destination += velocity.current * -Math.expm1(-friction * elapsed) / friction;
+        destination += autoplaySpeed * elapsed + speedDifference * -Math.expm1(-friction * elapsed) / friction;
         target.current = destination;
-        velocity.current *= decay;
+        const remainingSpeed = speedDifference * decay;
+        velocity.current = autoplaySpeed + remainingSpeed;
         coastWave.current *= decay;
         next = current + clamp(destination - current, -maxFrameStep, maxFrameStep);
-        if (Math.abs(velocity.current) < stopSpeed && next === destination) {
+        if (Math.abs(remainingSpeed) < (autoReady ? 0.001 : stopSpeed) && next === destination) {
           coasting.current = false;
           velocity.current = 0;
+          if (autoReady) autoplayElapsed.current = autoplay.rampSeconds;
         }
+      } else if (autoReady && current === destination) {
+        // Integrate the speed ramp, including the steady portion if this frame crosses its end.
+        const rampLeft = autoplay.rampSeconds - autoplayElapsed.current;
+        const rampStep = Math.min(elapsed, rampLeft);
+        const steadyStep = elapsed - rampStep;
+        const rampAverage = (autoplayElapsed.current + rampStep / 2) / autoplay.rampSeconds;
+        autoplayElapsed.current = Math.min(autoplay.rampSeconds, autoplayElapsed.current + rampStep);
+        next = current + autoplaySpeed * (steadyStep + rampStep * rampAverage);
+        destination = next;
+        target.current = next;
       } else if (!reducedMotion && inView.current && elapsed > 0) {
         const dt = Math.min(elapsed, 0.04);
         // Exact critically damped step toward a fractional target.
@@ -219,7 +240,6 @@ export function DiagonalGallery({ items, labels }: {
         }
       }
 
-      const response = wave.current;
       const previousOffset = response.offset;
       const input = reducedMotion ? 0 : dragging ? drag.waveInput : coastInput;
       if (!reducedMotion && elapsed > 0) {
@@ -241,7 +261,7 @@ export function DiagonalGallery({ items, labels }: {
       if (next !== current) progress.set(next);
       else if (response.offset !== previousOffset) renderProjection.current?.();
       const restingWave = dragging ? input : 0;
-      if (coasting.current || next !== destination || response.offset !== restingWave || response.speed !== 0) {
+      if (autoReady || coasting.current || next !== destination || response.offset !== restingWave || response.speed !== 0) {
         lastFrame.current = now;
         frameId.current = requestAnimationFrame(tick);
       } else {
@@ -250,7 +270,7 @@ export function DiagonalGallery({ items, labels }: {
       }
     };
     frameId.current = requestAnimationFrame(tick);
-  }, [progress, reducedMotion]);
+  }, [canLoop, progress, reducedMotion]);
 
   useLayoutEffect(() => {
     const viewportElement = viewport.current;
@@ -262,6 +282,7 @@ export function DiagonalGallery({ items, labels }: {
     const visibility = new IntersectionObserver(([entry]) => {
       inView.current = entry.isIntersecting;
       if (!entry.isIntersecting && !gesture.current) stop();
+      else if (entry.isIntersecting && canLoop && !reducedMotion && !document.hidden) schedule();
     });
     const warm = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
@@ -272,13 +293,29 @@ export function DiagonalGallery({ items, labels }: {
     observer.observe(viewportElement);
     visibility.observe(viewportElement);
     warm.observe(viewportElement);
+    const onVisibilityChange = () => {
+      if (document.hidden) stop(!gesture.current);
+      else if (inView.current && canLoop && !reducedMotion) schedule();
+    };
+    const finishPendingPress = (event: globalThis.PointerEvent) => {
+      const drag = gesture.current;
+      if (!drag || drag.dragging || drag.pointerId !== event.pointerId) return;
+      gesture.current = null;
+      schedule();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pointerup", finishPendingPress);
+    window.addEventListener("pointercancel", finishPendingPress);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pointerup", finishPendingPress);
+      window.removeEventListener("pointercancel", finishPendingPress);
       observer.disconnect();
       visibility.disconnect();
       warm.disconnect();
       stop();
     };
-  }, [items.length, stop]);
+  }, [canLoop, items.length, reducedMotion, schedule, stop]);
 
   useLayoutEffect(() => {
     const element = scene.current;
@@ -293,7 +330,12 @@ export function DiagonalGallery({ items, labels }: {
     planes.forEach((plane) => focusVisibility.observe(plane));
     let firstSlot: number | undefined;
     let slots: number[] = [];
-    let project = readGalleryProjection(element, elasticMotion);
+    const readProjection = () => {
+      const { project, pixelsPerSlot } = readGalleryProjection(element, elasticMotion);
+      autoplayPixelsPerSlot.current = pixelsPerSlot;
+      return project;
+    };
+    let project = readProjection();
 
     // Both ends of the slot window sit beyond the visible path. Recycled
     // planes have no box until they return near the clipped viewport.
@@ -324,7 +366,7 @@ export function DiagonalGallery({ items, labels }: {
     renderProjection.current = render;
     const unsubscribe = progress.on("change", render);
     const resize = new ResizeObserver(() => {
-      project = readGalleryProjection(element, elasticMotion);
+      project = readProjection();
       render();
     });
     resize.observe(viewportElement);
@@ -388,7 +430,10 @@ export function DiagonalGallery({ items, labels }: {
     if (!drag || event.pointerId !== drag.pointerId) return;
     gesture.current = null;
     delete event.currentTarget.dataset.dragging;
-    if (!drag.dragging) return;
+    if (!drag.dragging) {
+      schedule();
+      return;
+    }
 
     if (event.type !== "pointerup") {
       stop(false);
@@ -408,6 +453,7 @@ export function DiagonalGallery({ items, labels }: {
   function step(direction: -1 | 1) {
     if (gesture.current) return;
     if (coasting.current) stop(false);
+    autoplayElapsed.current = 0;
     target.current += direction;
     if (reducedMotion) progress.set(target.current);
     else schedule();
@@ -445,9 +491,6 @@ export function DiagonalGallery({ items, labels }: {
         onLostPointerCapture={(event) => {
           // Touch starts with capture on the tapped child before the viewport takes over.
           if (event.target === event.currentTarget) finishGesture(event);
-        }}
-        onPointerLeave={(event) => {
-          if (!gesture.current?.dragging) finishGesture(event);
         }}
         onClickCapture={(event) => {
           if (!dragged.current || event.detail === 0) return;
@@ -494,7 +537,10 @@ export function DiagonalGallery({ items, labels }: {
         onClick={(event) => {
           if (event.target === event.currentTarget) event.currentTarget.close();
         }}
-        onClose={() => opener.current?.focus({ preventScroll: true })}
+        onClose={() => {
+          opener.current?.focus({ preventScroll: true });
+          schedule();
+        }}
       >
         <figure className="project-gallery__preview">
           <button type="button" className="project-gallery__close" aria-label={labels.close} onClick={() => dialog.current?.close()}>

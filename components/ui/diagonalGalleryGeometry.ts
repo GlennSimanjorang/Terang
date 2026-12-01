@@ -48,8 +48,7 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
   const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
   const smooth = (value: number) => value * value * (3 - 2 * value);
 
-  // Same projection as the initial CSS layout, with only numeric transforms updated during motion.
-  return (relative: number, waveOffset: number) => {
+  const compressedTrack = (relative: number) => {
     const position = relative / span;
     const curvePosition = clamp(relative, -3, span);
     const tail = Math.max(0, relative - span);
@@ -58,7 +57,24 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
     const track = curvedTrack * curveWeight + position * (1 - curveWeight);
     const ramp = clamp((track - 0.4) / 0.6);
     const backgroundDistance = 0.6 * ramp ** 3 * (1 - ramp / 2) + Math.max(0, track - 1);
-    const compressed = track - galleryGeometry.backgroundCompression * backgroundDistance;
+    return track - galleryGeometry.backgroundCompression * backgroundDistance;
+  };
+
+  // A single progress speed preserves the track's progressive spacing. Calibrate it at screen center.
+  let near = 0;
+  let far = span;
+  for (let step = 0; step < 16; step++) {
+    const middle = (near + far) / 2;
+    if (start + travel * compressedTrack(middle) < 425) near = middle;
+    else far = middle;
+  }
+  const middle = (near + far) / 2;
+  const pixelsPerSlot = travel * unit * (compressedTrack(middle + 0.01) - compressedTrack(middle - 0.01)) / 0.02;
+
+  // Same projection as the initial CSS layout, with only numeric transforms updated during motion.
+  const project = (relative: number, waveOffset: number) => {
+    const position = relative / span;
+    const compressed = compressedTrack(relative);
     const center = start + travel * compressed;
     const wavePosition = clamp(center / 850);
     const inset = clamp((Math.min(wavePosition, 1 - wavePosition) - 0.14) / 0.14);
@@ -84,6 +100,7 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
       - viewportHeight / 2 + waveY;
     return `translate3d(${x}px,${y}px,0) perspective(${perspective}px) translateZ(${perspective * (1 - depth)}px) rotateY(${-turn}deg) rotateX(${galleryGeometry.rotateX}deg)`;
   };
+  return { project, pixelsPerSlot };
 }
 
 export const gallerySceneStyle = {
