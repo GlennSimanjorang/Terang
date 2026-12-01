@@ -123,6 +123,12 @@
   --gallery-reference-x: calc(var(--gallery-center-x)
     - (var(--gallery-left-wing) + var(--gallery-right-wing)) / 2);
   --gallery-wave-position: clamp(0, var(--gallery-center-x) / 850, 1);
+  /* Keep the edge cards fixed. This inset curve has a bounded slope and flat ends. */
+  --gallery-spacing-position: clamp(0, (var(--gallery-wave-position) - 0.18) / 0.64, 1);
+  --gallery-spacing-offset: calc(var(--gallery-wave) * var(--gallery-wave-strength)
+    * var(--gallery-elastic-spacing) * 850 * 0.64 / pi
+    * pow(sin(var(--gallery-spacing-position) * 180deg), 2));
+  --gallery-spacing-rise: calc(var(--gallery-spacing-offset) * var(--gallery-slope) * 2.75 / var(--gallery-travel));
   --gallery-wave-envelope: pow(max(0, sin(var(--gallery-wave-position) * 180deg)),
     calc(1 / var(--gallery-wave-spread)));
   --gallery-wave-y: calc(var(--gallery-wave) * var(--gallery-wave-strength)
@@ -140,8 +146,10 @@
   transform-origin: var(--gallery-origin-x) 50%;
   z-index: calc(-1 * var(--gallery-index));
   transform: translate3d(
-    calc((var(--gallery-reference-x) + var(--gallery-left-wing)) * var(--reference-unit) - 50cqw),
-    calc((var(--gallery-reference-y) - var(--gallery-reference-top) + var(--gallery-projected-height) / 2)
+    calc((var(--gallery-reference-x) + var(--gallery-left-wing) + var(--gallery-spacing-offset))
+      * var(--reference-unit) - 50cqw),
+    calc((var(--gallery-reference-y) - var(--gallery-reference-top) + var(--gallery-projected-height) / 2
+      - var(--gallery-spacing-rise))
       * var(--reference-unit) - 50cqh + var(--gallery-wave-y)),
     0
   ) perspective(var(--gallery-perspective)) translate3d(

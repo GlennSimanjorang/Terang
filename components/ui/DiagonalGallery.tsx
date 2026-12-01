@@ -27,6 +27,7 @@ const stopSpeed = 0.05;
 const elasticMotion = {
   strength: 0.75,
   spread: 0.55,
+  spacing: 0.1,
   referenceSpeed: 7,
   verticalSteering: 0.35,
   recoveryRate: 22,
@@ -35,6 +36,7 @@ const sceneStyle = {
   ...gallerySceneStyle,
   "--gallery-wave-strength": elasticMotion.strength,
   "--gallery-wave-spread": elasticMotion.spread,
+  "--gallery-elastic-spacing": elasticMotion.spacing,
 };
 
 const slotInWindow = (index: number, firstSlot: number, size: number) =>
