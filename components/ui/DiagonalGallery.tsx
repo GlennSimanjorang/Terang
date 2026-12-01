@@ -9,6 +9,7 @@ import { backgroundExit, foregroundBuffer, foregroundExit, gallerySceneStyle, mi
 type GalleryLabels = Readonly<{
   instruction: string;
   touchInstruction: string;
+  instructionDetail: string;
   keyboardInstruction: string;
   close: string;
   placeholder: string;
@@ -69,7 +70,7 @@ function GalleryPlane({ item, initialSlot, warm, onOpen }: {
         src={item.image}
         alt={item.alt}
         fill
-        sizes="(max-width: 680px) 24vw, (max-width: 1100px) 21vw, 19vw"
+        sizes="(max-width: 680px) 28vw, (max-width: 1100px) 25vw, 19vw"
         loading={warm ? "eager" : "lazy"}
         draggable={false}
         style={{ objectPosition: item.objectPosition }}
@@ -519,15 +520,26 @@ export function DiagonalGallery({ items, labels }: {
         {canLoop && (
           <>
             <p className="project-gallery__instruction" id={instructionId}>
-              <span className="project-gallery__mouse-instruction">{labels.instruction}</span>
-              <span className="project-gallery__touch-instruction">{labels.touchInstruction}</span>
+              <span className="project-gallery__indicator-track" aria-hidden="true">
+                <span className="project-gallery__indicator-line" />
+                <span className="project-gallery__indicator-hand">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M8 13V6a1.5 1.5 0 0 1 3 0v5-2a1.5 1.5 0 0 1 3 0v2-1a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1 3 0v2a7 7 0 0 1-7 7h-1a6 6 0 0 1-4.5-2L4 15a1.5 1.5 0 0 1 2-2.2l2 1.7" />
+                  </svg>
+                </span>
+              </span>
+              <span className="project-gallery__indicator-copy">
+                <strong className="project-gallery__mouse-instruction">{labels.instruction}</strong>
+                <strong className="project-gallery__touch-instruction">{labels.touchInstruction}</strong>
+                <span>{labels.instructionDetail}</span>
+              </span>
             </p>
             <span className="project-gallery__keyboard-instruction" id={keyboardInstructionId}>
               {labels.keyboardInstruction}
             </span>
           </>
         )}
-        {hasPlaceholders && <p className="project-gallery__placeholder">{labels.placeholder}</p>}
+        {/* {hasPlaceholders && <p className="project-gallery__placeholder">{labels.placeholder}</p>} */}
       </div>
 
       <dialog

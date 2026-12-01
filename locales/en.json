@@ -117,8 +117,9 @@
   "projectGallery": {
     "eyebrow": "PROJECT GALLERY",
     "heading": "MOMENTS WE BRING TO LIFE.",
-    "instruction": "Click and drag to explore.",
-    "touchInstruction": "Swipe horizontally to explore.",
+    "instruction": "CLICK & DRAG",
+    "touchInstruction": "SWIPE TO EXPLORE",
+    "instructionDetail": "Explore every moment.",
     "keyboardInstruction": "Use the left and right arrow keys to explore.",
     "close": "Close photograph",
     "placeholder": "AI-generated gallery placeholders"

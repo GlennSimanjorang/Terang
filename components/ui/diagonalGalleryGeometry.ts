@@ -40,6 +40,8 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
   const travel = read("travel");
   const lens = read("lens");
   const halfWidth = read("half-width");
+  const maxTurn = parseFloat(style.getPropertyValue("--gallery-responsive-turn"));
+  const foregroundTurn = Math.min(galleryGeometry.foregroundTurn, maxTurn);
   const height = read("reference-height");
   const { width, height: viewportHeight } = scene.getBoundingClientRect();
   const unit = width / 850;
@@ -79,9 +81,9 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
     const wavePosition = clamp(center / 850);
     const inset = clamp((Math.min(wavePosition, 1 - wavePosition) - 0.14) / 0.14);
     const gain = wave.perspectiveGain * waveOffset ** 2 * smooth(inset);
-    const baseTurn = galleryGeometry.foregroundTurn
-      + (galleryGeometry.backgroundTurn - galleryGeometry.foregroundTurn) * smooth(clamp(position));
-    const turn = clamp(baseTurn * (1 + gain), -galleryGeometry.maxTurn, galleryGeometry.maxTurn);
+    const baseTurn = foregroundTurn
+      + (galleryGeometry.backgroundTurn - foregroundTurn) * smooth(clamp(position));
+    const turn = clamp(baseTurn * (1 + gain), -maxTurn, maxTurn);
     const radians = turn * Math.PI / 180;
     const depth = 1 + galleryGeometry.depth * relative;
     const wingDepth = halfWidth * Math.sin(radians) / lens;

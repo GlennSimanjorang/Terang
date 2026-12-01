@@ -47,6 +47,12 @@
   initial-value: 7;
 }
 
+@property --gallery-responsive-turn {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 45deg;
+}
+
 .project-gallery {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -104,17 +110,21 @@
   --reference-unit: calc(100cqw / 850);
   --gallery-span: calc(var(--gallery-visible-count) - 1);
   --gallery-responsive-size: 1;
+  --gallery-responsive-width: var(--gallery-width-scale);
+  --gallery-responsive-spacing: var(--gallery-spacing);
+  --gallery-responsive-turn: var(--gallery-max-turn);
+  --gallery-start-turn: min(var(--gallery-foreground-turn), var(--gallery-responsive-turn));
   /* Calibrate the 100% baseline after removing the short-lens magnification. */
   --gallery-image-scale: calc(var(--gallery-size) * 2.8 * var(--gallery-responsive-size));
   --gallery-reference-height: calc(84 * var(--gallery-image-scale));
-  --gallery-reference-width: calc(var(--gallery-reference-height) * 2 / 3 * var(--gallery-width-scale));
-  /* Keep the lens-to-photo ratio of a 1200px lens on a 1425px canvas. */
+  --gallery-reference-width: calc(var(--gallery-reference-height) * 2 / 3 * var(--gallery-responsive-width));
+  /* Scale the calibrated lens with the viewport. */
   --gallery-lens: calc(var(--gallery-camera-distance) * 850 / 1425);
   --gallery-perspective: calc(var(--gallery-lens) * var(--reference-unit));
   --gallery-card-width: calc(var(--gallery-reference-width) * var(--reference-unit));
   --gallery-half-width: calc(var(--gallery-reference-width) / 2);
-  --gallery-start-wing: calc(var(--gallery-half-width) * sin(var(--gallery-foreground-turn)) / var(--gallery-lens));
-  --gallery-first-width: calc(2 * var(--gallery-half-width) * cos(var(--gallery-foreground-turn))
+  --gallery-start-wing: calc(var(--gallery-half-width) * sin(var(--gallery-start-turn)) / var(--gallery-lens));
+  --gallery-first-width: calc(2 * var(--gallery-half-width) * cos(var(--gallery-start-turn))
     / (1 - var(--gallery-start-wing) * var(--gallery-start-wing)));
   --gallery-end-half-width: calc(var(--gallery-half-width) * cos(var(--gallery-background-turn)));
   --gallery-end-wing: calc(var(--gallery-half-width) * sin(var(--gallery-background-turn)) / var(--gallery-lens));
@@ -128,7 +138,7 @@
   --gallery-start-center: calc(var(--gallery-initial-x) + var(--gallery-first-width) / 2);
   --gallery-travel: calc(850 - var(--gallery-last-width) / 2 - var(--gallery-start-center));
   /* Higher spacing gives the middle and rear slots more of the fixed viewport span. */
-  --gallery-curve-weight: calc(0.95 * 0.93 * 0.93 / var(--gallery-spacing));
+  --gallery-curve-weight: calc(0.95 * 0.93 * 0.93 / var(--gallery-responsive-spacing));
   --gallery-reference-top: calc(245 + var(--gallery-vertical-offset) - var(--gallery-slope) * 2.75);
   position: absolute;
   inset: 0;
@@ -142,15 +152,15 @@
   /* Smoothstep gives the turn a flat tangent at either end of the visible path. */
   --gallery-turn-mix: calc(var(--gallery-turn-position) * var(--gallery-turn-position)
     * (3 - 2 * var(--gallery-turn-position)));
-  --gallery-base-turn: calc(var(--gallery-foreground-turn)
-    + (var(--gallery-background-turn) - var(--gallery-foreground-turn)) * var(--gallery-turn-mix));
+  --gallery-base-turn: calc(var(--gallery-start-turn)
+    + (var(--gallery-background-turn) - var(--gallery-start-turn)) * var(--gallery-turn-mix));
   /* Preserve edge coverage and amplify the existing turn in either drag direction. */
   --gallery-perspective-inset: clamp(0,
     (min(var(--gallery-wave-position), 1 - var(--gallery-wave-position)) - 0.14) / 0.14, 1);
   --gallery-motion-perspective: calc(var(--gallery-motion-perspective-gain) * pow(var(--gallery-wave), 2)
     * pow(var(--gallery-perspective-inset), 2) * (3 - 2 * var(--gallery-perspective-inset)));
-  --gallery-turn: clamp(calc(-1 * var(--gallery-max-turn)),
-    var(--gallery-base-turn) * (1 + var(--gallery-motion-perspective)), var(--gallery-max-turn));
+  --gallery-turn: clamp(calc(-1 * var(--gallery-responsive-turn)),
+    var(--gallery-base-turn) * (1 + var(--gallery-motion-perspective)), var(--gallery-responsive-turn));
   --gallery-wing-depth: calc(var(--gallery-half-width) * sin(var(--gallery-turn)) / var(--gallery-lens));
   --gallery-curve-position: clamp(-3, var(--gallery-relative), var(--gallery-span));
   --gallery-tail: max(0, var(--gallery-relative) - var(--gallery-span));
@@ -210,7 +220,7 @@
   top: 50%;
   left: 50%;
   width: var(--gallery-card-width);
-  aspect-ratio: calc(2 * var(--gallery-width-scale)) / 3;
+  aspect-ratio: calc(2 * var(--gallery-responsive-width)) / 3;
   translate: -50% -50%;
   transform-origin: var(--gallery-origin-x) 50%;
   z-index: calc(-1 * var(--gallery-index));
@@ -231,7 +241,75 @@
   pointer-events: none;
 }
 
-.project-gallery__instruction,
+.project-gallery__instruction {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+}
+
+.project-gallery__indicator-track {
+  --indicator-travel: 9px;
+  --indicator-diameter: 34px;
+  position: relative;
+  display: grid;
+  flex: 0 0 106px;
+  place-items: center;
+  min-height: var(--indicator-diameter);
+}
+
+.project-gallery__indicator-line {
+  position: absolute;
+  inset-inline: 1px;
+  height: 1px;
+  background: #777772;
+}
+
+.project-gallery__indicator-track::before,
+.project-gallery__indicator-track::after {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-block-start: 1px solid #777772;
+  border-inline-start: 1px solid #777772;
+  content: "";
+}
+
+.project-gallery__indicator-track::before { inset-inline-start: 1px; transform: rotate(-45deg); }
+.project-gallery__indicator-track::after { inset-inline-end: 1px; transform: rotate(135deg); }
+
+.project-gallery__indicator-hand {
+  position: relative;
+  display: grid;
+  width: var(--indicator-diameter);
+  height: var(--indicator-diameter);
+  place-items: center;
+  border-radius: 50%;
+  color: #080808;
+  background: #e6f000;
+  animation: gallery-indicator-motion 2s ease-in-out infinite;
+}
+
+@keyframes gallery-indicator-motion {
+  0%, 100% { transform: translateX(calc(-1 * var(--indicator-travel))); }
+  50% { transform: translateX(var(--indicator-travel)); }
+}
+
+.project-gallery__indicator-copy {
+  display: grid;
+  gap: 2px;
+  color: #a6a6a1;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.project-gallery__indicator-copy strong {
+  color: #f4f2ed;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+}
+
 .project-gallery__placeholder {
   margin: 0;
   color: #a6a6a1;
@@ -240,7 +318,7 @@
 }
 
 .project-gallery__placeholder { color: #90908a; font-size: 11px; }
-.project-gallery__instruction + .project-gallery__placeholder { margin-top: 4px; }
+.project-gallery__instruction + .project-gallery__placeholder { margin-top: 8px; }
 
 .project-gallery__close {
   display: grid;
@@ -270,7 +348,7 @@
 
 .project-gallery__viewport:focus-visible { outline-offset: -3px; }
 
-@media (hover: none) and (pointer: coarse) {
+@media (max-width: 680px), (hover: none) and (pointer: coarse) {
   .project-gallery__mouse-instruction { display: none; }
   .project-gallery__touch-instruction { display: inline; }
 }
@@ -334,32 +412,45 @@ html:has(.project-gallery__dialog[open]) { overflow-y: hidden; }
   .project-gallery__inner,
   .project-gallery__rail { width: calc(100% - 64px); }
   .project-gallery__viewport {
+    --gallery-compact: clamp(0, (1100px - 100vw) / 420px, 1);
     grid-area: 3 / 1;
     margin-top: 8px;
+    aspect-ratio: calc(850 / (465 + 133 * var(--gallery-compact)));
   }
   .project-gallery__rail { grid-area: 4 / 1; }
   .project-gallery__scene {
-    --gallery-span: calc(var(--gallery-visible-count) - 3);
+    --gallery-span: calc(var(--gallery-visible-count) - 1 - 4 * var(--gallery-compact));
+    --gallery-responsive-size: calc(1 + 0.45 * var(--gallery-compact));
+    --gallery-responsive-width: calc(var(--gallery-width-scale) + (1 - var(--gallery-width-scale)) * var(--gallery-compact));
+    --gallery-responsive-spacing: calc(var(--gallery-spacing) * (1 - 0.14 * var(--gallery-compact)));
+    --gallery-responsive-turn: calc(var(--gallery-max-turn) + (30deg - var(--gallery-max-turn)) * var(--gallery-compact));
   }
 }
 
 @media (max-width: 680px) {
-  .project-gallery__viewport { aspect-ratio: 1.55; }
+  .project-gallery { padding-block: 40px 34px; }
+  .project-gallery__viewport { margin-top: 4px; }
 
-  .project-gallery__scene {
-    --gallery-span: calc(var(--gallery-visible-count) - 5);
-    --gallery-responsive-size: 1.15;
+  .project-gallery__photo img { object-fit: contain; }
+  .project-gallery__instruction { gap: 10px; }
+  .project-gallery__indicator-track {
+    --indicator-travel: 6px;
+    --indicator-diameter: 27px;
+    flex-basis: 74px;
   }
+  .project-gallery__indicator-hand svg { width: 16px; height: 16px; }
+  .project-gallery__indicator-copy { font-size: 12px; }
+  .project-gallery__indicator-copy strong { font-size: 11px; }
 }
 
 @media (max-width: 600px) {
-  .project-gallery { padding-block: 48px 44px; }
   .project-gallery__inner,
   .project-gallery__rail { width: calc(100% - 40px); }
   .project-gallery__eyebrow { margin-bottom: 12px; font-size: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .project-gallery__indicator-hand { animation: none; }
   .project-gallery__dialog,
   .project-gallery__dialog::backdrop { transition: none; }
 }

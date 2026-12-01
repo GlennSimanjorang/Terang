@@ -117,8 +117,9 @@
   "projectGallery": {
     "eyebrow": "GALERI PROYEK",
     "heading": "MOMEN YANG KAMI HIDUPKAN.",
-    "instruction": "Klik dan seret untuk menjelajahi.",
-    "touchInstruction": "Geser ke samping untuk menjelajahi.",
+    "instruction": "KLIK & SERET",
+    "touchInstruction": "GESER UNTUK MENJELAJAHI",
+    "instructionDetail": "Jelajahi setiap momen.",
     "keyboardInstruction": "Gunakan tombol panah kiri dan kanan untuk menjelajahi.",
     "close": "Tutup foto",
     "placeholder": "Ilustrasi galeri sementara buatan AI"
