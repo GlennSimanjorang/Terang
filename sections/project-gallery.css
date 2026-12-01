@@ -149,7 +149,8 @@
     (min(var(--gallery-wave-position), 1 - var(--gallery-wave-position)) - 0.14) / 0.14, 1);
   --gallery-motion-perspective: calc(var(--gallery-motion-perspective-gain) * pow(var(--gallery-wave), 2)
     * pow(var(--gallery-perspective-inset), 2) * (3 - 2 * var(--gallery-perspective-inset)));
-  --gallery-turn: calc(var(--gallery-base-turn) * (1 + var(--gallery-motion-perspective)));
+  --gallery-turn: clamp(calc(-1 * var(--gallery-max-turn)),
+    var(--gallery-base-turn) * (1 + var(--gallery-motion-perspective)), var(--gallery-max-turn));
   --gallery-wing-depth: calc(var(--gallery-half-width) * sin(var(--gallery-turn)) / var(--gallery-lens));
   --gallery-curve-position: clamp(-3, var(--gallery-relative), var(--gallery-span));
   --gallery-tail: max(0, var(--gallery-relative) - var(--gallery-span));

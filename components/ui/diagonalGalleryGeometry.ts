@@ -1,10 +1,11 @@
 import type { CSSProperties } from "react";
 
 export const galleryGeometry = {
-  foregroundTurn: 26,
+  maxTurn: 45,
+  foregroundTurn: 45,
   backgroundTurn: -23,
   rotateX: 0,
-  perspective: 1200,
+  perspective: 1000,
   transformOriginX: 0.5,
   diagonalSlope: 70,
   progressiveCompression: 0.2,
@@ -64,7 +65,7 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
     const gain = wave.perspectiveGain * waveOffset ** 2 * smooth(inset);
     const baseTurn = galleryGeometry.foregroundTurn
       + (galleryGeometry.backgroundTurn - galleryGeometry.foregroundTurn) * smooth(clamp(position));
-    const turn = baseTurn * (1 + gain);
+    const turn = clamp(baseTurn * (1 + gain), -galleryGeometry.maxTurn, galleryGeometry.maxTurn);
     const radians = turn * Math.PI / 180;
     const depth = 1 + galleryGeometry.depth * relative;
     const wingDepth = halfWidth * Math.sin(radians) / lens;
@@ -87,6 +88,7 @@ export function readGalleryProjection(scene: HTMLElement, wave: { strength: numb
 
 export const gallerySceneStyle = {
   "--gallery-progress": 0,
+  "--gallery-max-turn": `${galleryGeometry.maxTurn}deg`,
   "--gallery-foreground-turn": `${galleryGeometry.foregroundTurn}deg`,
   "--gallery-background-turn": `${galleryGeometry.backgroundTurn}deg`,
   "--gallery-tilt": `${galleryGeometry.rotateX}deg`,
