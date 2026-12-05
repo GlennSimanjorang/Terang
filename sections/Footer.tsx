@@ -10,7 +10,7 @@ type FooterProps = Readonly<{
   dictionary: ReturnType<typeof getDictionary>;
 }>;
 
-const footerDestinations = ["work", "capabilities", "about", "contact"] as const;
+const footerDestinations = ["work", "services", "about", "contact"] as const;
 const footerContact = {
   email: "Workboxradio@gmail.com",
   phone: "+62 813-1863-5758",
@@ -30,7 +30,7 @@ export function Footer({ locale, dictionary }: FooterProps) {
             <Image src={logoWordmark} alt="" unoptimized />
           </Link>
           <nav className="site-footer__navigation" aria-label={content.navigationLabel}>
-            {footerDestinations.map((destination, index) => (
+          {footerDestinations.map((destination, index) => (
               <a className="site-footer__text-link" href={`#${destination}`} key={destination}>
                 <span className="site-footer__link-label">{content.navigation[index]}</span>
               </a>

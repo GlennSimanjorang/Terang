@@ -30,11 +30,11 @@ export default async function HomePage({ params }: PageProps) {
         <Hero locale={locale} content={dictionary.hero} />
         <Introduction locale={locale} content={dictionary.introduction} />
         <Services locale={locale} content={dictionary.services} />
+        <ProjectGallery locale={locale} content={dictionary.projectGallery} />
+        <ClientsTrust locale={locale} content={dictionary.clientsTrust} />
         <SelectedProjects locale={locale} content={dictionary.selectedProjects} />
         <Capabilities locale={locale} content={dictionary.capabilities} />
         <WhyTerang locale={locale} content={dictionary.whyTerang} />
-        <ClientsTrust locale={locale} content={dictionary.clientsTrust} />
-        <ProjectGallery locale={locale} content={dictionary.projectGallery} />
         <ContactCta locale={locale} content={dictionary.contactCtaSection} buttonLabel={dictionary.hero.contactCta} />
         {dictionary.navigation.items.filter((item) => item.id !== "services" && item.id !== "work" && item.id !== "about" && item.id !== "contact").map((item) => (
           <section

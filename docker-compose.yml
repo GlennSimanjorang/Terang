@@ -1,5 +1,44 @@
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: terang
+      POSTGRES_PASSWORD: terang
+      POSTGRES_DB: terang
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U terang -d terang"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   web:
     build: .
+    restart: unless-stopped
     ports:
       - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://terang:terang@db:5432/terang?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET:-}
+      SITE_URL: ${SITE_URL:-http://localhost:3000}
+      MEDIA_DIR: /app/uploads
+      MEDIA_BASE_URL: ${MEDIA_BASE_URL:-}
+      MEDIA_MAX_BYTES: ${MEDIA_MAX_BYTES:-10485760}
+      MAIL_WEBHOOK_URL: ${MAIL_WEBHOOK_URL:-}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-TERANG Admin}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@example.com}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+    volumes:
+      - media-uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  media-uploads:

@@ -8,4 +8,5 @@ out
 .env*
 artifacts
 qa-screenshots
+public/uploads
 *.log

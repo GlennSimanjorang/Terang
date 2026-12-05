@@ -20,3 +20,7 @@ docker compose up --build
 ```
 
 Buka http://localhost:3000. Untuk menghentikan container, jalankan `docker compose down`.
+
+## Backend & CMS
+
+Implementasi API sesuai `api_contract.md` (Prisma + PostgreSQL) dijelaskan di [BACKEND.md](./BACKEND.md).

@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  admin
+  editor
+}
+
+enum UserStatus {
+  active
+  invited
+  disabled
+}
+
+model User {
+  id              String    @id @default(cuid())
+  name            String
+  email           String    @unique
+  passwordHash    String?
+  role            UserRole  @default(editor)
+  status          UserStatus @default(invited)
+  lastLoginAt     DateTime?
+  inviteTokenHash String?   @unique
+  inviteExpiresAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  sessions       Session[]
+  resetTokens    PasswordResetToken[]
+  contentUpdates StaticContent[]     @relation("ContentUpdatedBy")
+  contentPubs    StaticContent[]     @relation("ContentPublishedBy")
+  versions       ContentVersion[]
+
+  @@index([role, status])
+}
+
+model Session {
+  id                 String    @id @default(cuid())
+  userId             String
+  refreshTokenHash   String    @unique
+  expiresAt          DateTime
+  revokedAt          DateTime?
+  replacedBySessionId String?
+  createdAt          DateTime  @default(now())
+  lastUsedAt         DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model StaticContent {
+  locale           String   @id
+  draft            Json
+  published        Json
+  draftVersion     Int      @default(1)
+  publishedVersion Int      @default(1)
+  updatedAt        DateTime @updatedAt
+  updatedById      String?
+  publishedAt      DateTime?
+  publishedById    String?
+
+  updatedBy User? @relation("ContentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  publishedBy User? @relation("ContentPublishedBy", fields: [publishedById], references: [id], onDelete: SetNull)
+
+  @@index([updatedAt])
+}
+
+model ContentVersion {
+  id            String   @id @default(cuid())
+  locale        String
+  version       Int
+  content       Json
+  publishedAt   DateTime @default(now())
+  publishedById String?
+
+  publishedBy User? @relation(fields: [publishedById], references: [id], onDelete: SetNull)
+
+  @@unique([locale, version])
+  @@index([locale, publishedAt])
+}
+
+model Service {
+  id           String   @id @default(cuid())
+  order        Int      @default(0)
+  isPublished  Boolean  @default(true)
+  translations Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([order])
+}
+
+model Project {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  order        Int      @default(0)
+  isFeatured   Boolean  @default(false)
+  isPublished  Boolean  @default(true)
+  mediaId      String?
+  translations Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  media Media? @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+
+  @@index([order])
+}
+
+model GalleryItem {
+  id             String   @id @default(cuid())
+  mediaId        String?
+  objectPosition String   @default("50% 50%")
+  order          Int      @default(0)
+  isPlaceholder  Boolean  @default(false)
+  isPublished    Boolean  @default(true)
+  translations   Json
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  media Media? @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+
+  @@index([order])
+}
+
+model Client {
+  id          String   @id @default(cuid())
+  name        String
+  mediaId     String?
+  alt         String
+  width       Int      @default(120)
+  order       Int      @default(0)
+  isApproved  Boolean  @default(false)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  media Media? @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+
+  @@index([order])
+}
+
+model Testimonial {
+  id          String   @id @default(cuid())
+  quote       String
+  clientName  String
+  role        String
+  projectName String
+  order       Int      @default(0)
+  isApproved  Boolean  @default(false)
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([order])
+}
+
+model Media {
+  id          String   @id @default(cuid())
+  url         String
+  storagePath String?
+  width       Int      @default(0)
+  height      Int      @default(0)
+  mimeType    String
+  folder      String
+  size        Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  projects    Project[]
+  gallery     GalleryItem[]
+  clients     Client[]
+
+  @@index([folder])
+}
+
+model Setting {
+  id          String   @id @default("singleton")
+  contact     Json
+  socialLinks Json
+  whatsappCta Json
+  updatedAt   DateTime @updatedAt
+}

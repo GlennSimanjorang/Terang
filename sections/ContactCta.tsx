@@ -44,9 +44,9 @@ export function ContactCta({ locale, content, buttonLabel }: ContactCtaProps) {
           <span>{content.headingLine2}</span>
         </h2>
         <p className="contact-cta__support">{content.description}</p>
-        <button className="contact-cta__button" type="button" data-contact-destination="">
+        <a className="contact-cta__button" href="https://wa.me/6281318635758?text=Halo%20Terang%2C%20saya%20ingin%20mendiskusikan%20acara." target="_blank" rel="noopener noreferrer">
           {buttonLabel}
-        </button>
+        </a>
       </div>
     </section>
   );

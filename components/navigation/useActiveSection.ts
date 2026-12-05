@@ -20,8 +20,7 @@ export function useActiveSection(items: readonly NavigationItem[]) {
     );
 
     const header = document.querySelector(".site-header");
-    const headerHeight = header?.getBoundingClientRect().height ?? 0;
-    const observer = new IntersectionObserver((entries) => {
+    const updateActiveSection = () => {
       if (window.scrollY <= 1) {
         setActiveId("home");
         return;
@@ -33,30 +32,16 @@ export function useActiveSection(items: readonly NavigationItem[]) {
       }
 
       const line = header?.getBoundingClientRect().height ?? 0;
-      const entering = entries.filter((entry) => entry.isIntersecting && entry.boundingClientRect.top >= line);
-      if (entering.length) {
-        const targets = new Set(entering.map((entry) => entry.target));
-        const target = sections.filter(({ section }) => targets.has(section)).at(-1)?.section;
-        setActiveId(sections.find(({ section }) => section === target)?.id ?? "home");
-        return;
-      }
       const current = [...sections].reverse().find(({ section }) => section.getBoundingClientRect().top <= line + 2);
       setActiveId(current?.id ?? "home");
-    }, {
-      rootMargin: `-${headerHeight}px 0px -${Math.max(0, window.innerHeight - headerHeight - 2)}px 0px`,
-    });
-
-    sections.forEach(({ section }) => observer.observe(section));
-    const updateAtEnds = () => {
-      if (window.scrollY <= 1) setActiveId("home");
-      else if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
-        setActiveId(items.at(-1)?.id ?? "home");
-      }
     };
-    window.addEventListener("scroll", updateAtEnds, { passive: true });
+
+    updateActiveSection();
+    window.addEventListener("scroll", updateActiveSection, { passive: true });
+    window.addEventListener("resize", updateActiveSection);
     return () => {
-      observer.disconnect();
-      window.removeEventListener("scroll", updateAtEnds);
+      window.removeEventListener("scroll", updateActiveSection);
+      window.removeEventListener("resize", updateActiveSection);
     };
   }, [items]);
 

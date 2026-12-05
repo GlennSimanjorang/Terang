@@ -1,0 +1,12 @@
+﻿{
+  "servicesModalOpensAndCloses": true,
+  "workAnchor": true,
+  "contactAnchor": true,
+  "smoothScrolling": true,
+  "localeSwitchEnToIdAndBack": true,
+  "logoMarqueeAnimations": [
+    { "name": "clients-marquee-left", "duration": "35s" },
+    { "name": "clients-marquee-right", "duration": "43s" }
+  ],
+  "galleryNextControlUpdatesCounter": true
+}

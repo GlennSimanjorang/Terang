@@ -1,0 +1,512 @@
+﻿[
+    {
+        "locale":  "en",
+        "device":  "desktop",
+        "screenshot":  "C:\\Users\\USER\\Documents\\Terang\\screenshots\\stage-6.3\\en-desktop.png",
+        "sections":  [
+                         "",
+                         "introduction",
+                         "services",
+                         "project-gallery",
+                         "clients-trust",
+                         "work",
+                         "capabilities",
+                         "about",
+                         "contact"
+                     ],
+        "orderOkay":  true,
+        "counts":  {
+                       "services":  1,
+                       "project-gallery":  1,
+                       "clients-trust":  1,
+                       "contact":  1
+                   },
+        "width":  1440,
+        "documentWidth":  1425,
+        "navIds":  [
+                       "services",
+                       "work",
+                       "about",
+                       "contact"
+                   ],
+        "horizontalOverflow":  false,
+        "activeChecks":  [
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "contact",
+                                 "active":  "contact",
+                                 "hrefs":  [
+                                               "#contact"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             }
+                         ],
+        "scrollSpyPass":  true,
+        "noDuplicatesPass":  true
+    },
+    {
+        "locale":  "en",
+        "device":  "tablet",
+        "screenshot":  "C:\\Users\\USER\\Documents\\Terang\\screenshots\\stage-6.3\\en-tablet.png",
+        "sections":  [
+                         "",
+                         "introduction",
+                         "services",
+                         "project-gallery",
+                         "clients-trust",
+                         "work",
+                         "capabilities",
+                         "about",
+                         "contact"
+                     ],
+        "orderOkay":  true,
+        "counts":  {
+                       "services":  1,
+                       "project-gallery":  1,
+                       "clients-trust":  1,
+                       "contact":  1
+                   },
+        "width":  820,
+        "documentWidth":  805,
+        "navIds":  [
+                       "services",
+                       "work",
+                       "about",
+                       "contact"
+                   ],
+        "horizontalOverflow":  false,
+        "activeChecks":  [
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "contact",
+                                 "active":  "contact",
+                                 "hrefs":  [
+                                               "#contact"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             }
+                         ],
+        "scrollSpyPass":  true,
+        "noDuplicatesPass":  true
+    },
+    {
+        "locale":  "en",
+        "device":  "mobile",
+        "screenshot":  "C:\\Users\\USER\\Documents\\Terang\\screenshots\\stage-6.3\\en-mobile.png",
+        "sections":  [
+                         "",
+                         "introduction",
+                         "services",
+                         "project-gallery",
+                         "clients-trust",
+                         "work",
+                         "capabilities",
+                         "about",
+                         "contact"
+                     ],
+        "orderOkay":  true,
+        "counts":  {
+                       "services":  1,
+                       "project-gallery":  1,
+                       "clients-trust":  1,
+                       "contact":  1
+                   },
+        "width":  390,
+        "documentWidth":  375,
+        "navIds":  [
+                       "services",
+                       "work",
+                       "about",
+                       "contact"
+                   ],
+        "horizontalOverflow":  false,
+        "activeChecks":  [
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "contact",
+                                 "active":  "contact",
+                                 "hrefs":  [
+                                               "#contact"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             }
+                         ],
+        "scrollSpyPass":  true,
+        "noDuplicatesPass":  true
+    },
+    {
+        "locale":  "id",
+        "device":  "desktop",
+        "screenshot":  "C:\\Users\\USER\\Documents\\Terang\\screenshots\\stage-6.3\\id-desktop.png",
+        "sections":  [
+                         "",
+                         "introduction",
+                         "services",
+                         "project-gallery",
+                         "clients-trust",
+                         "work",
+                         "capabilities",
+                         "about",
+                         "contact"
+                     ],
+        "orderOkay":  true,
+        "counts":  {
+                       "services":  1,
+                       "project-gallery":  1,
+                       "clients-trust":  1,
+                       "contact":  1
+                   },
+        "width":  1440,
+        "documentWidth":  1425,
+        "navIds":  [
+                       "services",
+                       "work",
+                       "about",
+                       "contact"
+                   ],
+        "horizontalOverflow":  false,
+        "activeChecks":  [
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "contact",
+                                 "active":  "contact",
+                                 "hrefs":  [
+                                               "#contact"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             }
+                         ],
+        "scrollSpyPass":  true,
+        "noDuplicatesPass":  true
+    },
+    {
+        "locale":  "id",
+        "device":  "tablet",
+        "screenshot":  "C:\\Users\\USER\\Documents\\Terang\\screenshots\\stage-6.3\\id-tablet.png",
+        "sections":  [
+                         "",
+                         "introduction",
+                         "services",
+                         "project-gallery",
+                         "clients-trust",
+                         "work",
+                         "capabilities",
+                         "about",
+                         "contact"
+                     ],
+        "orderOkay":  true,
+        "counts":  {
+                       "services":  1,
+                       "project-gallery":  1,
+                       "clients-trust":  1,
+                       "contact":  1
+                   },
+        "width":  820,
+        "documentWidth":  805,
+        "navIds":  [
+                       "services",
+                       "work",
+                       "about",
+                       "contact"
+                   ],
+        "horizontalOverflow":  false,
+        "activeChecks":  [
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "contact",
+                                 "active":  "contact",
+                                 "hrefs":  [
+                                               "#contact"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             }
+                         ],
+        "scrollSpyPass":  true,
+        "noDuplicatesPass":  true
+    },
+    {
+        "locale":  "id",
+        "device":  "mobile",
+        "screenshot":  "C:\\Users\\USER\\Documents\\Terang\\screenshots\\stage-6.3\\id-mobile.png",
+        "sections":  [
+                         "",
+                         "introduction",
+                         "services",
+                         "project-gallery",
+                         "clients-trust",
+                         "work",
+                         "capabilities",
+                         "about",
+                         "contact"
+                     ],
+        "orderOkay":  true,
+        "counts":  {
+                       "services":  1,
+                       "project-gallery":  1,
+                       "clients-trust":  1,
+                       "contact":  1
+                   },
+        "width":  390,
+        "documentWidth":  375,
+        "navIds":  [
+                       "services",
+                       "work",
+                       "about",
+                       "contact"
+                   ],
+        "horizontalOverflow":  false,
+        "activeChecks":  [
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "contact",
+                                 "active":  "contact",
+                                 "hrefs":  [
+                                               "#contact"
+                                           ]
+                             },
+                             {
+                                 "target":  "about",
+                                 "active":  "about",
+                                 "hrefs":  [
+                                               "#about"
+                                           ]
+                             },
+                             {
+                                 "target":  "work",
+                                 "active":  "work",
+                                 "hrefs":  [
+                                               "#work"
+                                           ]
+                             },
+                             {
+                                 "target":  "services",
+                                 "active":  "services",
+                                 "hrefs":  [
+                                               "#services"
+                                           ]
+                             }
+                         ],
+        "scrollSpyPass":  true,
+        "noDuplicatesPass":  true
+    }
+]

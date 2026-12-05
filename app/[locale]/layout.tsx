@@ -8,16 +8,21 @@ type LayoutProps = Readonly<{
   params: Promise<{ locale: string }>;
 }>;
 
-export const metadata: Metadata = {
-  title: "TERANG",
-  description: "The official TERANG website.",
+export async function generateMetadata({ params }: LayoutProps): Promise<Metadata> {
+  const { locale } = await params;
+  const id = locale === "id";
+  return {
+  title: id ? "TERANG | Event Organizer & Produksi Acara di Jakarta" : "TERANG | Event Management & Production in Jakarta",
+  description: id ? "TERANG menangani konsep, manajemen acara, dan produksi teknis untuk acara di Jakarta dan seluruh Indonesia." : "TERANG delivers event concepts, event management, and technical production in Jakarta and across Indonesia.",
+  openGraph: { title: "TERANG", description: id ? "Konsep, manajemen acara, dan produksi teknis di Jakarta." : "Event concepts, management, and technical production in Jakarta.", locale: id ? "id_ID" : "en_US", type: "website" },
   alternates: {
     languages: {
       en: "/en",
       id: "/id",
     },
   },
-};
+  };
+}
 
 export const dynamicParams = false;
 
