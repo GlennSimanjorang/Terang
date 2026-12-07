@@ -1,127 +1,152 @@
-# Backend TERANG CMS
+# TERANG Backend
 
-Implementasi backend dari `api_contract.md` memakai route handler Next.js (`app/api/v1/**`) + Prisma + PostgreSQL.
+Backend menggunakan Next.js Route Handlers, TypeScript, Prisma, dan PostgreSQL. Implementasi endpoint dan DTO yang menjadi acuan ada di [API_CONTRACT.md](API_CONTRACT.md). Landing page saat ini masih membaca dictionary dan aset lokal; ia belum terhubung ke endpoint publik.
 
-## Menjalankan lokal
+## Arsitektur dan direktori
 
-1. Salin environment:
-   ```bash
-   cp .env.example .env
+| Path | Tanggung jawab |
+|---|---|
+| `app/api/v1/**/route.ts` | Public API, authentication, dan admin/CMS Route Handlers. |
+| `app/api/preview/**` | Draft Mode entry dan exit Next.js. |
+| `app/api/revalidate/route.ts` | HMAC webhook penerima invalidasi cache. |
+| `app/api/media-file/[...path]/route.ts`, rewrite `/uploads/**` di `next.config.ts` | Serving file managed setelah memverifikasi baris media aktif. |
+| `lib/server/api.ts` | Envelope, `ApiError`, parsing JSON, locale dan validation helpers. |
+| `lib/server/auth.ts`, `password.ts`, `invites.ts`, `mail.ts` | JWT, sessions, token lifecycle, role checks, password formats, email webhook. |
+| `lib/server/content.ts`, `content-admin.ts`, `content-store.ts`, `defaults.ts` | Public DTO assembly, strict content validation, publication/version lifecycle, seeded defaults. |
+| `lib/server/collections.ts` | Collection schemas, DTO translation, transactional ordering. |
+| `lib/server/media-image.ts`, `media-references.ts`, `media-usage.ts`, `media-storage.ts` | Image decode/limits, reference locks, usage protection, managed file I/O. |
+| `lib/server/settings.ts`, `revalidate.ts`, `query.ts` | Settings DTO, signed invalidation webhook, query validation. |
+| `prisma/schema.prisma`, `prisma/migrations/` | PostgreSQL schema and incremental migrations. |
+| `prisma/seed.ts`, `lib/server/seed-config.ts` | Idempotent initial content/media/settings/admin seed. |
+| `scripts/*-regression.mjs` | Isolated integration and concurrency regression suites. |
+
+Current schema contains `User`, `Session`, `PasswordResetToken`, `StaticContent`, `ContentVersion`, `Service`, `Project`, `GalleryItem`, `Client`, `Testimonial`, `Media`, and `Setting`. Migration history in this checkout is the single initial migration `20261205000000_init`. No migration is required for current stabilized behavior.
+
+## Requirements and local environment
+
+Verified local setup: Windows, Laragon PostgreSQL 16.16, Node.js 22.18.0, Prisma 6.19.3. Docker/Linux execution and production deployment were not verified in Phase 00.3.5.
+
+1. Use Node.js 22 and PostgreSQL 16 (or a compatible local PostgreSQL instance). Create a dedicated development database; do not point development tooling to production/shared data.
+2. Install the locked dependencies and generate the Prisma client:
+
+   ```powershell
+   npm.cmd ci
+   npx.cmd prisma validate
+   npm.cmd run db:generate
    ```
-   Isi `DATABASE_URL`, `AUTH_SECRET` (wajib, minimal 32 karakter acak), `REVALIDATE_SECRET`, dan `SEED_ADMIN_PASSWORD` (wajib saat membuat admin pertama). Contoh membuat secret acak:
-   ```bash
-   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
-   ```
-2. Siapkan database PostgreSQL (lokal atau `docker compose up -d db`).
-3. Jalankan migrasi dan seed:
-   ```bash
-   npm run db:deploy
-   npm run db:seed
-   ```
-4. Jalankan aplikasi:
-   ```bash
-   npm run dev
+
+3. Copy `.env.example` to `.env` and set the local database URL and random secrets. Keep `.env` untracked and do not paste its values into logs or reports. Example URL shape only:
+
+   ```text
+   DATABASE_URL=postgresql://<user>:<password>@localhost:5432/<database>?schema=public
    ```
 
-Seed membuat admin pertama dari `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` yang wajib diisi di environment. Tidak ada password default; seed akan gagal jika password kosong, kurang dari 12 karakter, atau masih berupa placeholder. Seed bersifat idempotent dan tidak menimpa konten yang sudah diedit lewat CMS.
+   `AUTH_SECRET` must be a non-placeholder random value of at least 32 characters. `REVALIDATE_SECRET` must be a separate random value shared with the receiving Next.js revalidation route. Generate secrets locally, for example with Node’s `crypto.randomBytes`; never use the example or development placeholders.
 
-Untuk menguji validasi konten dan perubahan draft serentak, jalankan `node scripts/content-regression.mjs`. Skrip membutuhkan PostgreSQL lokal dan izin membuat database. Skrip memakai koneksi `terang_dev` untuk membuat database uji terpisah, lalu menjalankan migrasi dan seed di database uji. Server, media, dan webhook pengujian berjalan secara terisolasi. Database dan direktori uji dihapus setelah pengujian.
+4. Apply the checked-in migration and seed:
 
-Pengujian sesi, undangan, reset password, dan perubahan admin serentak menggunakan `node scripts/auth-regression.mjs`. Skrip memakai isolasi yang sama dan menangkap email pada server loopback.
+   ```powershell
+   npm.cmd run db:deploy
+   npm.cmd run db:seed
+   ```
 
-Jalankan `node scripts/media-regression.mjs` untuk pengujian media dengan direktori default yang terisolasi. Tambahkan `--custom-directory` untuk smoke test `MEDIA_DIR` terpisah.
+5. Start the development server:
 
-## Menjalankan dengan Docker
+   ```powershell
+   npm.cmd run dev
+   ```
 
-```bash
-cp .env.example .env
+`npm.cmd run db:deploy` applies existing migrations. For creating a schema migration during development, use `npm.cmd run db:migrate` only on a disposable/development database and commit the generated incremental migration with its source change. Never use `db:push` as a substitute for a migration in a shared or production environment. Do not reset a database containing user data.
+
+## Environment variables
+
+| Variable | Required behavior |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection. Local tools use a loopback database; integration harnesses require permission to create/drop disposable databases. |
+| `AUTH_SECRET` | Required for access JWT and preview JWT signing/verification; at least 32 characters and not placeholder. Refresh credentials are opaque and hashed at rest, not JWT-signed. |
+| `REVALIDATE_SECRET` | HMAC shared secret for webhook. If absent, backend logs a warning and skips outgoing revalidation; receiving endpoint rejects requests without configured secret. Set in any integrated environment. |
+| `SITE_URL` | Origin used for mail links and outgoing `POST /api/revalidate`; defaults to localhost for development. |
+| `MAIL_WEBHOOK_URL` | Optional in development: invite/reset links are printed to development logs. Required in production; webhook receives `{to,subject,text}` JSON. Use a controlled mail capture endpoint for tests, never a real recipient. |
+| `MEDIA_DIR` | Managed upload root. Empty uses `<project>/public/uploads`; production should use persistent storage. Docker web service uses `/app/uploads`. |
+| `MEDIA_BASE_URL` | Optional public origin/prefix prepended to generated `/uploads/...` URLs. Configure trusted HTTPS origin in production. |
+| `MEDIA_MAX_BYTES` | Optional upload byte cap; default 10 MiB. Image side/pixel/frame bounds are fixed in `lib/server/media-image.ts`. |
+| `SEED_ADMIN_NAME` | Optional first admin display name; defaults to `TERANG Admin`. |
+| `SEED_ADMIN_EMAIL` | Valid email required if no active admin exists. Use a non-production account for local development. |
+| `SEED_ADMIN_PASSWORD` | Required if no active admin exists; 12–128 characters, rejects placeholder/common values and email equality. Never use a production credential locally. |
+
+The checked-in `.env.example` contains sample local connection/default values and blank secret fields; it is not a production configuration. Review each value and never copy credentials from another environment.
+
+## Seed behavior
+
+The seed populates 20 initial media records, static content for `id`/`en`, initial services/projects/gallery, settings, and—only if there is no active admin—an administrator from the seed variables. Existing seeded records use upserts with empty updates, so they are not overwritten by replay. Existing static content/history and settings are preserved. If an active administrator already exists, first-admin variables are not used to replace that account’s password.
+
+The Windows `scripts/run-seed.mjs` wrapper starts the local TypeScript runner and preloads a Windows-only `process.geteuid` compatibility function in the child process. It preserves the child exit code and does not change application-wide process state. Run the supported command `npm.cmd run db:seed`. This Windows behavior passed isolated seed replay tests; Linux/container seed behavior remains unverified.
+
+## Docker
+
+`docker-compose.yml` defines PostgreSQL and a web container. For local evaluation:
+
+```powershell
 docker compose up -d db
-npm run db:deploy
-npm run db:seed
-docker compose up --build
+npm.cmd run db:deploy
+npm.cmd run db:seed
+docker compose up --build web
 ```
 
-`web` memakai database `db` di jaringan Compose, sedangkan `db:deploy`/`db:seed` dari host memakai `localhost:5432` sesuai `.env`.
+Host-run Prisma commands connect through the loopback `DATABASE_URL`; the web container uses the Compose service hostname and a named media volume. Set valid secrets before starting the web service. Compose currently contains development-oriented database defaults: replace them through an approved deployment configuration before any shared deployment. Docker/Linux behavior was not part of the verified Windows acceptance and must be tested before relying on it.
 
-## Struktur utama
+## API and access summary
 
-| Path | Isi |
-|---|---|
-| `prisma/schema.prisma` | Skema pengguna, sesi, konten berversi, koleksi, media, settings |
-| `prisma/seed.ts` | Seed dari `locales/*.json`, `data/projectGallery.ts`, dan aset di `public/assets` |
-| `lib/server/api.ts` | Format respons sukses/error, `ApiError`, validasi Zod |
-| `lib/server/auth.ts` | JWT access token, refresh token rotasi, sesi, preview token, rate limit login |
-| `lib/server/content.ts` | Perakitan respons publik agar bentuknya sama dengan `getDictionary` |
-| `lib/server/content-admin.ts` | Validasi patch dan pengecekan kelengkapan sebelum publish |
-| `lib/server/revalidate.ts` | Pengirim webhook HMAC ke `/api/revalidate` dengan retry 1s/5s/30s |
-| `app/api/v1/admin/media/route.ts` | Upload ke `MEDIA_DIR` atau `public/uploads`, disajikan lewat `/uploads/**` |
+The complete method/path/request/response inventory is in [API_CONTRACT.md §6](API_CONTRACT.md#6-inventaris-endpoint-terverifikasi). Public content endpoints are GET-only. Authentication endpoints cover login, refresh, recovery, invitation acceptance, current user, logout, logout-all, and password change. Admin endpoints cover static content lifecycle, five collections and reorder, media, settings, users/invitations, and preview token issuance.
 
-## Endpoint yang tersedia
+Admin access uses Bearer access tokens; only `admin` and `editor` roles exist. Editors may edit/publish content, edit/reorder collections, upload/read media and request preview; deletion, user management, approval, and settings writes require admin as detailed in the contract. Access credentials expire after 15 minutes; refresh credentials after 7 days and rotate on use. The login throttle is process-local/email-keyed and is not suitable as a distributed production limiter.
 
-### Publik
+## Media storage and serving
 
-- `GET /api/v1/content?locale=id|en`
-- `GET /api/v1/services?locale=...`
-- `GET /api/v1/projects?locale=...&featured=true|false`
-- `GET /api/v1/gallery?locale=...`
-- `GET /api/v1/clients-trust?locale=...`
-- `GET /api/v1/settings?locale=...`
+Uploads use multipart fields `file` and `folder`; managed formats are JPEG, PNG, WebP, AVIF, and GIF (SVG is not accepted). The backend decodes the file, checks format/MIME agreement, size/dimensions/frame bounds, writes a generated UUID filename, then creates the media row. Public URLs use `/uploads/<folder>/<uuid>.<ext>` (optionally prefixed by `MEDIA_BASE_URL`) and are rewritten through the record-gated media route. The route serves only managed generated paths with a live media record and uses the stored MIME plus `X-Content-Type-Options: nosniff`. SVG files under `public/assets/demo-logos/` are bundled illustrative frontend assets, not managed CMS uploads or approved client records.
 
-Semua endpoint publik menerima header `X-Preview-Token`. Dengan token valid, respons memakai draft, menyertakan item `isPublished: false`, mengirim `meta.preview: true`, dan `Cache-Control: no-store`. Klien/testimoni tetap wajib `isApproved: true`.
+Keep the configured media directory persistent and backed up with the database. The DB transaction and filesystem operations cannot be atomic together. Insert outcomes that are uncertain retain the file for reconciliation; committed deletion is followed by retryable file cleanup. Crashes can leave orphan files. Reconcile only managed generated paths after stopping writes and checking database references. Do not remove bundled assets or files outside the managed upload root. Direct SQL can bypass JSON reference protection; use API/seed paths for media references.
 
-### Auth
+## Development, build, and verification commands
 
-- `POST /api/v1/auth/login`
-- `POST /api/v1/auth/refresh`
-- `POST /api/v1/auth/forgot-password`
-- `POST /api/v1/auth/reset-password`
-- `POST /api/v1/auth/accept-invite`
-- `GET /api/v1/auth/me`
-- `POST /api/v1/auth/logout`
-- `POST /api/v1/auth/logout-all`
-- `PATCH /api/v1/auth/password`
+```powershell
+npm.cmd run dev
+npm.cmd run build
+npm.cmd run lint
+npx.cmd tsc --noEmit
+npx.cmd prisma validate
+npm.cmd run db:generate
+npm.cmd run smoke:auth
+npm.cmd run test:regression:content
+npm.cmd run test:regression:auth
+npm.cmd run test:regression:media
+npm.cmd run test:regression:api
+npm.cmd run test:regression:seed
+npm.cmd run test:regression
+```
 
-### Admin (Bearer access token)
+`test:regression` runs content, auth, media, API consistency, then seed suites **sequentially**, stopping on first nonzero exit to avoid concurrent Next.js resource contention. Individual integration suites use an isolated PostgreSQL database, app process, generated secrets, and media directory; they require local PostgreSQL credentials with permission to create and drop disposable databases. The harness verifies cleanup. Never repoint its maintenance connection away from the expected local `terang_dev` safety guard. These tests do not use or mutate the target development schema itself.
 
-- Konten: `GET/PATCH /api/v1/admin/content/:locale`, `POST .../publish`, `DELETE .../draft`, `GET .../versions`, `POST .../versions/:version/restore`
-- Layanan: `GET/POST /api/v1/admin/services`, `GET/PUT/DELETE /api/v1/admin/services/:id`, `PATCH /api/v1/admin/services/reorder`
-- Proyek: `GET/POST /api/v1/admin/projects`, `GET/PUT/DELETE /api/v1/admin/projects/:id`, `PATCH /api/v1/admin/projects/reorder`
-- Galeri: `GET/POST /api/v1/admin/gallery`, `GET/PUT/DELETE /api/v1/admin/gallery/:id`, `PATCH /api/v1/admin/gallery/reorder`
-- Klien: `GET/POST /api/v1/admin/clients`, `GET/PUT/DELETE /api/v1/admin/clients/:id`, `PATCH /api/v1/admin/clients/reorder`
-- Testimoni: `GET/POST /api/v1/admin/testimonials`, `GET/PUT/DELETE /api/v1/admin/testimonials/:id`, `PATCH /api/v1/admin/testimonials/reorder`
-- Media: `GET/POST /api/v1/admin/media`, `GET/DELETE /api/v1/admin/media/:id`
-- Settings: `GET/PUT /api/v1/admin/settings`
-- Pengguna: `GET/POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/:id`, `POST /api/v1/admin/users/:id/resend-invite`
-- Preview: `POST /api/v1/admin/preview-token`
+`smoke:auth` checks dummy, legacy bcrypt, and versioned password hash behavior. `test:regression:media -- --custom-directory` additionally exercises a custom isolated media directory. Phase 00.3.5 ran all five suites successfully on the stated Windows/Laragon environment; this is not evidence of production deployment readiness.
 
-## Regression checks
+## Preview, mail, and revalidation configuration
 
-- `npm run test:regression:content`, `npm run test:regression:auth`, `npm run test:regression:media`, `npm run test:regression:api`, and `npm run test:regression:seed` run individual isolated suites.
-- `npm run test:regression` runs the suites sequentially and stops on the first failure to limit Windows memory pressure.
-- Every integration suite needs a local PostgreSQL connection in `DATABASE_URL` with permission to create and drop disposable databases. The harness creates isolated databases, app copies, secrets, and media directories, then verifies cleanup. It does not target the configured database by name unless the disposable database itself is created by the harness.
-- `npm run smoke:auth` checks the dummy hash plus legacy bcrypt and versioned long-password verification.
+- Preview token is created by `POST /api/v1/admin/preview-token`, is read-only and locale-bound, and expires in 15 minutes. Public API requests pass it as `X-Preview-Token`. Browser Draft Mode entry is `/api/preview?token=...&locale=id`; it redirects and sets HttpOnly preview and Next Draft Mode cookies. Exit is `/api/preview/exit`.
+- To integrate the landing page, fetch the backend preview token only from authenticated CMS flow, then have the preview frontend send `X-Preview-Token`; the landing page has not implemented this flow yet. The token query string is sensitive during entry: avoid access logs, analytics, and referrer leakage; frontend integration should use a short-lived redirect flow and a restrictive Referrer-Policy.
+- `SITE_URL` is the backend’s destination origin for `/api/revalidate` and the base for invitation/recovery links. Configure loopback mail capture only in tests. Production requires a real controlled mail webhook and verified delivery/error handling.
+- Webhook request uses raw JSON body and `X-Signature: sha256=<hex HMAC-SHA256>`. Receiver verifies the raw bytes in constant time, accepts timestamps no more than five minutes old or one minute in the future, validates JSON event/locales/tags, then revalidates tags and `/{locale}` paths. Sender makes one initial attempt plus up to three retries (delays 1s/5s/30s; each request timeout 5s). Revalidation failure after successful publication does not roll back the database transaction. External CDN cache invalidation is not guaranteed by this endpoint.
 
-### Preview & revalidate
+## Known limitations and deployment prerequisites
 
-- `GET /api/preview?token=...&locale=id` mengaktifkan Next.js Draft Mode dan menyimpan token di cookie `httpOnly`.
-- `GET /api/preview/exit` mematikan Draft Mode.
-- `POST /api/revalidate` menerima webhook HMAC dari backend (`X-Signature: sha256=...`), memverifikasi timestamp maksimal 5 menit, lalu menjalankan `revalidateTag` dan `revalidatePath`.
+- Before public/multi-instance auth deployment, provide shared account+trusted-proxy IP rate limiting; do not trust arbitrary forwarded IP headers.
+- Verify production mail, Docker/Linux seed, multi-instance locking, and external cache behavior in the target deployment.
+- Keep media on persistent storage and establish monitoring/reconciliation for filesystem orphan cleanup.
+- Legacy bcrypt hashes retain historical >72-byte equivalence until user password replacement; new password writes use versioned SHA-256 prehash plus bcrypt.
+- Client/testimonial ordering is endpoint-specific: admin lists and combined `/content` use `order ASC, id ASC`, while standalone `/clients-trust` uses `order ASC` only, so ties there have no stable tie-break. Reorder normalizes ranks. Additional reorder-vs-create/delete/update races remain unverified; details are in [API_CONTRACT.md §10–§13](API_CONTRACT.md#10-collection-settings-dan-user-request-shapes).
+- Unsupported methods may return framework-generated 405 with an empty body/no Content-Type rather than the API JSON envelope.
+- Pagination maxima intentionally differ by endpoint; media list has no original filename field.
+- The Phase 00.2 individual test matrix is not available; only aggregate totals/findings were recoverable.
+- Landing page still uses local data/assets. Backend-driven rendering, preview, tagged fetch cache, and end-to-end landing cache invalidation are Phase 01 work.
+- CMS coverage/product decisions remain open: editable Hero H1, managed service-card images, managed company brand logo, original media filenames, testimonial rendering, and CMS credential storage. None is an approved backend field or implementation requirement; see [API_CONTRACT.md §14](API_CONTRACT.md#14-product-decisions-for-later-phases).
 
-## Catatan implementasi
-
-- Field gambar pada konten statis disimpan sebagai `imageMediaId`; respons publik mengubahnya menjadi `imageUrl` agar sesuai kontrak. Nilai `imageUrl` lama juga masih diterima sebagai fallback.
-- Validasi SEO saat `PATCH` konten: `title` maksimal 60 karakter, `description`/`ogDescription` maksimal 160 karakter, dan media OG minimal 1200x630 px (bila dimensi media diketahui).
-- `footer.contact`, `footer.socialLinks`, dan `contactCtaSection.ctaUrl` selalu dibentuk dari `settings`.
-- `GET /api/v1/projects` tanpa `featured` mengembalikan semua proyek published; `/content` memakai proyek `isFeatured` (fallback ke semua published bila tidak ada yang featured).
-- Undangan dan reset password dikirim lewat `MAIL_WEBHOOK_URL`. Di production, backend menolak mengirim email bila webhook belum diatur; token tidak pernah dicetak ke log production. Di development, tautan email dicetak ke log agar alur bisa diuji.
-- Rate limit login disimpan di memori proses dan dihitung per email (bukan per IP yang bisa dipalsukan lewat header). Untuk deployment multi-instance, ganti dengan Redis/DB.
-- Recovery quota tersimpan di PostgreSQL dan diserialisasi dengan lock akun. Login limit tetap process-local/email-only; untuk production multi-instance tambahkan rate limit bersama berdasarkan akun dan IP yang berasal dari proxy tepercaya yang dikonfigurasi, bukan header forwarding dari client langsung.
-- Pagination users memakai page/limit bilangan bulat positif, stable order `createdAt DESC, id ASC`, dan batas limit 100. Content history membatasi limit 50. Reorder menggunakan lock tabel dan transaksi Serializable; daftar ID yang dikirim dipindah ke prefix, sisanya mempertahankan urutan relatif, lalu semua rank dinormalisasi.
-- Password yang baru ditulis memakai format bcrypt dengan prehash SHA-256 agar seluruh password diperiksa. Hash bcrypt lama masih bisa dibaca dan tetap memiliki batas historis 72 byte sampai password diganti atau direset. Deploy versi yang mendukung kedua format ke seluruh instance sebelum menerima penulisan password baru.
-- Rotasi, logout, dan perubahan kredensial menggunakan lock baris per akun. Riwayat `replacedBySessionId` menghubungkan penerus dalam satu keluarga sesi. Pertahankan riwayat ini selama kredensial terkait masih berlaku.
-- `DELETE /api/v1/admin/media/:id` menolak dengan `409 MEDIA_IN_USE` jika media masih dipakai proyek, galeri, klien, konten statis, atau versi konten. Respons admin hanya memilih field media yang aman; `storagePath` tidak pernah dikirim ke klien.
-- Foto galeri dan media lain disajikan dari route `/uploads/**`, jadi `MEDIA_DIR` bisa diarahkan ke volume Docker tanpa harus berada di dalam `public/`.
-- Upload menggunakan Sharp dari instalasi Next.js. Sertakan dependensi opsional Next.js untuk platform runtime. Format yang didukung diperiksa dengan decoder dan batas piksel/frame sebelum ditulis.
-- Penulis referensi mengambil lock bersama pada baris media dalam urutan ID. DELETE mengambil lock eksklusif sebelum memeriksa koleksi dan JSON konten. Jalankan perubahan melalui API atau seed agar lock ini dipakai. Penghapusan SQL langsung dapat melewati pemeriksaan JSON dan aturan API.
-- File dibuat sebelum insert media dan origin mensyaratkan baris media aktif. Jika insert ditolak secara pasti, server mencoba menghapus file. Jika hasil insert tidak diketahui, file dipertahankan untuk rekonsiliasi. DELETE commit ke database terlebih dahulu, kemudian mencoba menghapus file hingga tiga kali. Aset bundel berada di luar cleanup ini.
-- Pesan `[media] Cleanup pending` dan `[media] Verify upload insert before cleanup` mencantumkan path publik yang dihasilkan. Setelah menghentikan penulisan media dan memulihkan koneksi database, cocokkan nama file terkelola dengan baris media sebelum menghapus orphan di root upload. Crash sebelum insert atau setelah commit DELETE juga dapat menyisakan orphan. Arahkan CDN melalui origin ini dan kelola cache lama secara terpisah.
+See [API_CONTRACT.md §13](API_CONTRACT.md#13-known-limitations-and-follow-up) for severity and follow-up detail. Do not mark these deferred items as implemented until verified.
