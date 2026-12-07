@@ -5,9 +5,9 @@ import { cp, mkdtemp, realpath, rm, symlink, unlink } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import nextEnv from "@next/env";
 import { PrismaClient } from "@prisma/client";
 
@@ -378,7 +378,7 @@ async function regression({ db, request, token, webhookState }) {
   console.log(`PASS ${expectedEvents} signed post-commit webhooks and no webhook for rejected publications`);
 }
 
-async function main() {
+export async function runIsolatedRegression(run = regression, { defaultMediaDirectory = false } = {}) {
   loadEnvConfig(root, true);
   const maintenance = new URL(process.env.DATABASE_URL ?? "");
   assert.equal(maintenance.protocol, "postgresql:");
@@ -392,6 +392,7 @@ async function main() {
   const admin = new PrismaClient({ datasourceUrl: maintenance.href });
   const temp = await mkdtemp(join(await realpath(tmpdir()), "terang-content-test-"));
   const project = join(temp, "project");
+  const uploadRoot = defaultMediaDirectory ? join(project, "public", "uploads") : join(temp, "uploads");
   const modules = join(project, "node_modules");
   let created = false;
   let linked = false;
@@ -404,12 +405,18 @@ async function main() {
     assert.equal(target.name, database);
 
     const webhookState = { events: [], rejected: [], rejectNext: false };
+    const mail = [];
     const revalidateSecret = randomBytes(48).toString("hex");
     webhook = createServer(async (request, response) => {
       try {
         const chunks = [];
         for await (const chunk of request) chunks.push(chunk);
         const raw = Buffer.concat(chunks);
+        if (request.url === "/test-mail") {
+          mail.push(JSON.parse(raw));
+          response.writeHead(204).end();
+          return;
+        }
         const signature = `sha256=${createHmac("sha256", revalidateSecret).update(raw).digest("hex")}`;
         const payload = JSON.parse(raw);
         const [locale] = payload.locales;
@@ -442,7 +449,8 @@ async function main() {
       ...process.env, DATABASE_URL: isolated.href,
       AUTH_SECRET: randomBytes(48).toString("hex"),
       REVALIDATE_SECRET: revalidateSecret, SITE_URL: `http://127.0.0.1:${hookPort}`,
-      MEDIA_DIR: join(temp, "uploads"), MEDIA_BASE_URL: "", MAIL_WEBHOOK_URL: "",
+      MEDIA_DIR: defaultMediaDirectory ? "" : uploadRoot, MEDIA_BASE_URL: "",
+      MAIL_WEBHOOK_URL: `http://127.0.0.1:${hookPort}/test-mail`,
       SEED_ADMIN_EMAIL: "content-test@example.invalid", SEED_ADMIN_PASSWORD: randomBytes(24).toString("hex"),
       SEED_ADMIN_NAME: "Content regression admin", NEXT_TELEMETRY_DISABLED: "1",
     };
@@ -477,7 +485,10 @@ async function main() {
       method: "POST", body: { email: env.SEED_ADMIN_EMAIL, password: env.SEED_ADMIN_PASSWORD },
     });
     assert.equal(login.status, 200, "Isolated admin login failed");
-    await regression({ db, request, token: login.body.data.accessToken, webhookState });
+    await run({
+      db, request, origin, uploadRoot, token: login.body.data.accessToken, webhookState, mail,
+      authSecret: env.AUTH_SECRET, adminEmail: env.SEED_ADMIN_EMAIL, adminPassword: env.SEED_ADMIN_PASSWORD,
+    });
   } finally {
     await stopProcess(app);
     if (webhook) await close(webhook);
@@ -501,9 +512,11 @@ async function main() {
   }
 }
 
-try {
-  await main();
-} catch (error) {
-  console.error(error instanceof assert.AssertionError ? error.message : `Content regression failed (${error.code ?? error.name})`);
-  process.exitCode = 1;
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  try {
+    await runIsolatedRegression();
+  } catch (error) {
+    console.error(error instanceof assert.AssertionError ? error.message : `Content regression failed (${error.code ?? error.name})`);
+    process.exitCode = 1;
+  }
 }

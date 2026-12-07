@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ok, parseJson, validate, withApi } from "@/lib/server/api";
-import { createOpaqueToken, hashToken, RESET_TOKEN_TTL_MS } from "@/lib/server/auth";
+import { createOpaqueToken, hashToken, RESET_TOKEN_TTL_MS, withUserLock } from "@/lib/server/auth";
 import { prisma } from "@/lib/server/db";
 import { absoluteUrl, sendMail } from "@/lib/server/mail";
 
@@ -16,20 +16,28 @@ export const POST = withApi(async (request: Request) => {
   const user = await prisma.user.findUnique({ where: { email } });
 
   if (user && user.status === "active") {
-    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    const recentRequests = await prisma.passwordResetToken.count({
-      where: { userId: user.id, createdAt: { gte: oneHourAgo } },
-    });
+    const token = await withUserLock(user.id, async (db) => {
+      const current = await db.user.findUnique({ where: { id: user.id }, select: { status: true } });
+      if (current?.status !== "active") return null;
 
-    if (recentRequests < 3) {
+      const now = Date.now();
+      const recentRequests = await db.passwordResetToken.count({
+        where: { userId: user.id, createdAt: { gte: new Date(now - RESET_TOKEN_TTL_MS) } },
+      });
+      if (recentRequests >= 3) return null;
+
       const token = createOpaqueToken();
-      await prisma.passwordResetToken.create({
+      await db.passwordResetToken.create({
         data: {
           userId: user.id,
           tokenHash: hashToken(token),
-          expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS),
+          expiresAt: new Date(now + RESET_TOKEN_TTL_MS),
         },
       });
+      return token;
+    });
+
+    if (token) {
       try {
         await sendMail({
           to: user.email,

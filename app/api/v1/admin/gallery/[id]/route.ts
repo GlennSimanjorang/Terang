@@ -1,6 +1,7 @@
 import { asJson, notFound, ok, parseJson, validate, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
-import { assertMediaExists, galleryUpdateSchema, mediaPublicSelect } from "@/lib/server/collections";
+import { galleryUpdateSchema, mediaPublicSelect } from "@/lib/server/collections";
+import { withCollectionMedia } from "@/lib/server/media-references";
 import { prisma } from "@/lib/server/db";
 import { triggerRevalidate } from "@/lib/server/revalidate";
 
@@ -23,12 +24,11 @@ export const PUT = withApi<Context>(async (request, context) => {
   await requireRole(request, ["admin", "editor"]);
   const { id } = await context.params;
   const body = validate(galleryUpdateSchema, await parseJson(request));
-  if (body.mediaId) await assertMediaExists(body.mediaId);
 
   const existing = await prisma.galleryItem.findUnique({ where: { id }, select: { id: true } });
   if (!existing) notFound("Foto galeri tidak ditemukan.");
 
-  const item = await prisma.galleryItem.update({
+  const item = await withCollectionMedia(body.mediaId, (db) => db.galleryItem.update({
     where: { id },
     data: {
       ...(body.mediaId === undefined ? {} : { mediaId: body.mediaId }),
@@ -39,7 +39,7 @@ export const PUT = withApi<Context>(async (request, context) => {
       ...(body.translations === undefined ? {} : { translations: asJson(body.translations) }),
     },
     include: { media: { select: mediaPublicSelect } },
-  });
+  }));
   triggerRevalidate("collection.changed", ["content", "gallery"], ["id", "en"]);
   return ok(item);
 });

@@ -4,6 +4,7 @@ import {
   assertDraftVersion, draftVersionRequestSchema, ensureContentRow, hasUnpublishedChanges, writeDraft,
 } from "@/lib/server/content-store";
 import { prisma } from "@/lib/server/db";
+import { contentMediaReferences, lockMediaReferences, mediaTransaction } from "@/lib/server/media-references";
 
 export const runtime = "nodejs";
 
@@ -26,7 +27,10 @@ export const POST = withApi<Context>(async (request, context) => {
   });
   if (!target) notFound("Versi tidak ditemukan.");
 
-  const updated = await writeDraft({ locale, draftVersion: body.baseVersion }, asJson(target.content), user.id);
+  const updated = await mediaTransaction(async (db) => {
+    await lockMediaReferences(db, contentMediaReferences(target.content));
+    return writeDraft({ locale, draftVersion: body.baseVersion }, asJson(target.content), user.id, db);
+  });
 
   return ok(
     {

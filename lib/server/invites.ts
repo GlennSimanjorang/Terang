@@ -4,22 +4,20 @@ import {
   createOpaqueToken,
   hashToken,
 } from "@/lib/server/auth";
-import { prisma } from "@/lib/server/db";
 import { absoluteUrl, sendMail } from "@/lib/server/mail";
 
-export async function sendInvite(user: User) {
+export function createInvite() {
   const token = createOpaqueToken();
-  const expiresAt = new Date(Date.now() + INVITE_TOKEN_TTL_MS);
-
-  await prisma.user.update({
-    where: { id: user.id },
+  return {
+    token,
     data: {
-      status: "invited",
       inviteTokenHash: hashToken(token),
-      inviteExpiresAt: expiresAt,
+      inviteExpiresAt: new Date(Date.now() + INVITE_TOKEN_TTL_MS),
     },
-  });
+  };
+}
 
+export async function sendInvite(user: Pick<User, "email">, token: string) {
   await sendMail({
     to: user.email,
     subject: "Undangan TERANG CMS",
@@ -27,6 +25,4 @@ export async function sendInvite(user: User) {
       `/accept-invite?token=${encodeURIComponent(token)}`,
     )}`,
   });
-
-  return { expiresAt };
 }

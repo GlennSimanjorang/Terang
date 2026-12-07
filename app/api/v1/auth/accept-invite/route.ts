@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ApiError, ok, parseJson, validate, withApi } from "@/lib/server/api";
-import { authPayload, createSession, hashPassword, hashToken, revokeAllSessions } from "@/lib/server/auth";
+import { authPayload, createSession, hashPassword, hashToken, revokeAllSessions, withUserLock } from "@/lib/server/auth";
 import { prisma } from "@/lib/server/db";
 
 export const runtime = "nodejs";
@@ -23,9 +23,8 @@ export const POST = withApi(async (request: Request) => {
     },
   });
 
-  if (!user || !user.inviteExpiresAt || user.inviteExpiresAt.getTime() <= Date.now()) {
-    throw new ApiError(400, "INVALID_TOKEN", "Token undangan tidak valid, kedaluwarsa, atau sudah dipakai.");
-  }
+  const invalidToken = () => new ApiError(400, "INVALID_TOKEN", "Token undangan tidak valid, kedaluwarsa, atau sudah dipakai.");
+  if (!user?.inviteExpiresAt || user.inviteExpiresAt <= new Date()) throw invalidToken();
 
   if (body.password.toLowerCase() === user.email.toLowerCase()) {
     throw new ApiError(422, "VALIDATION_ERROR", "Password tidak boleh sama dengan email.", [
@@ -34,24 +33,23 @@ export const POST = withApi(async (request: Request) => {
   }
 
   const passwordHash = await hashPassword(body.password);
-  const activated = await prisma.user.updateMany({
-    where: { id: user.id, inviteTokenHash: inviteHash, status: "invited" },
-    data: {
-      passwordHash,
-      status: "active",
-      inviteTokenHash: null,
-      inviteExpiresAt: null,
-      lastLoginAt: new Date(),
-    },
+  const result = await withUserLock(user.id, async (db) => {
+    const now = new Date();
+    const [activated] = await db.user.updateManyAndReturn({
+      where: { id: user.id, inviteTokenHash: inviteHash, status: "invited", inviteExpiresAt: { gt: now } },
+      data: {
+        passwordHash,
+        status: "active",
+        inviteTokenHash: null,
+        inviteExpiresAt: null,
+        lastLoginAt: now,
+      },
+    });
+    if (!activated) throw invalidToken();
+
+    await revokeAllSessions(db, user.id);
+    return authPayload(activated, await createSession(activated, db));
   });
 
-  if (activated.count === 0) {
-    throw new ApiError(400, "INVALID_TOKEN", "Token undangan sudah dipakai.");
-  }
-
-  await revokeAllSessions(user.id);
-  const activatedUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-  const tokens = await createSession(activatedUser);
-
-  return ok(authPayload(activatedUser, tokens));
+  return ok(result);
 });

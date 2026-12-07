@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { ApiError } from "@/lib/server/api";
 import { defaultStaticContent, type StaticContentKey } from "@/lib/server/defaults";
+import { contentMediaReferences, lockMediaReferences } from "@/lib/server/media-references";
 import type { Locale } from "@/types/i18n";
 
 const text = z.string().optional();
@@ -138,31 +139,12 @@ export function validateContentForPublish(locale: Locale, draft: unknown) {
 }
 
 export async function validateContentMedia(content: StaticDraft, db: Prisma.TransactionClient) {
-  const references = [
-    ...staticImageSections.map((section) => ({
-      path: `${section}.imageMediaId`,
-      id: content[section]?.imageMediaId,
-    })),
-    { path: "seo.ogImageMediaId", id: content.seo?.ogImageMediaId },
-  ].filter((reference): reference is { path: string; id: string } => typeof reference.id === "string");
-
-  if (references.length === 0) return;
-  const rows = await db.media.findMany({
-    where: { id: { in: [...new Set(references.map(({ id }) => id))] } },
-    select: { id: true, width: true, height: true },
-  });
-  const mediaById = new Map(rows.map((row) => [row.id, row]));
-  const errors = references.flatMap(({ path, id }) => {
-    const media = mediaById.get(id);
-    if (!media) return [{ path, message: "Media tidak ditemukan." }];
-    if (path === "seo.ogImageMediaId" && media.width > 0 && media.height > 0 &&
-      (media.width < 1200 || media.height < 630)) {
-      return [{ path, message: "Dimensi minimal 1200x630 px." }];
-    }
-    return [];
-  });
-
-  if (errors.length) {
-    throw new ApiError(422, "VALIDATION_ERROR", "Referensi media tidak valid.", errors);
+  const rows = await lockMediaReferences(db, contentMediaReferences(content));
+  const id = content.seo?.ogImageMediaId;
+  const media = id ? rows.get(id) : undefined;
+  if (media && media.width > 0 && media.height > 0 && (media.width < 1200 || media.height < 630)) {
+    throw new ApiError(422, "VALIDATION_ERROR", "Referensi media tidak valid.", [
+      { path: "seo.ogImageMediaId", message: "Dimensi minimal 1200x630 px." },
+    ]);
   }
 }

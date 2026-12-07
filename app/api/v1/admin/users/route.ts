@@ -1,9 +1,9 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { ok, parseJson, validate, withApi } from "@/lib/server/api";
-import { hashPassword, publicUser, requireRole } from "@/lib/server/auth";
+import { publicUser, requireRole } from "@/lib/server/auth";
 import { prisma } from "@/lib/server/db";
-import { sendInvite } from "@/lib/server/invites";
+import { createInvite, sendInvite } from "@/lib/server/invites";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,17 +52,17 @@ export const POST = withApi(async (request: Request) => {
   const body = validate(createSchema, await parseJson(request));
   const email = body.email.toLowerCase();
 
+  const invite = createInvite();
   const user = await prisma.user.create({
     data: {
       name: body.name,
       email,
       role: body.role,
       status: "invited",
-      passwordHash: await hashPassword(crypto.randomUUID()),
+      ...invite.data,
     },
   });
-  await sendInvite(user);
-  const fresh = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+  await sendInvite(user, invite.token);
 
-  return ok(publicUser(fresh), {}, 201);
+  return ok(publicUser(user), {}, 201);
 });

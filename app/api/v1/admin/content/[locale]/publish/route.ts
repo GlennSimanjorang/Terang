@@ -5,7 +5,7 @@ import { validateContentForPublish, validateContentMedia } from "@/lib/server/co
 import {
   assertDraftVersion, draftVersionRequestSchema, ensureContentRow, hasUnpublishedChanges, versionConflict,
 } from "@/lib/server/content-store";
-import { prisma } from "@/lib/server/db";
+import { mediaTransaction } from "@/lib/server/media-references";
 import { triggerRevalidate } from "@/lib/server/revalidate";
 
 export const runtime = "nodejs";
@@ -28,7 +28,7 @@ export const POST = withApi<Context>(async (request, context) => {
 
   const draft = validateContentForPublish(locale, row.draft);
   const snapshot = asJson(draft);
-  const publishedAt = await prisma.$transaction(async (tx) => {
+  const publishedAt = await mediaTransaction(async (tx) => {
     await validateContentMedia(draft, tx);
 
     // Publication does not increment draftVersion. Guard both versions to claim this snapshot once.
@@ -68,7 +68,7 @@ export const POST = withApi<Context>(async (request, context) => {
     }
 
     return committedAt;
-  }, { isolationLevel: "ReadCommitted" });
+  });
 
   triggerRevalidate("content.published", ["content"], [locale]);
 

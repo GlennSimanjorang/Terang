@@ -1,6 +1,7 @@
 import { ok, parseLocale, validate, withApi, asJson } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
 import { assertDraftVersion, draftVersionRequestSchema, ensureContentRow, writeDraft } from "@/lib/server/content-store";
+import { contentMediaReferences, lockMediaReferences, mediaTransaction } from "@/lib/server/media-references";
 
 export const runtime = "nodejs";
 
@@ -16,11 +17,15 @@ export const DELETE = withApi<Context>(async (request, context) => {
     : validate(draftVersionRequestSchema, { baseVersion: Number(requestedVersion) }).baseVersion;
   assertDraftVersion(row, baseVersion);
 
-  const updated = await writeDraft(
-    { locale, draftVersion: baseVersion, publishedVersion: row.publishedVersion },
-    asJson(row.published),
-    user.id,
-  );
+  const updated = await mediaTransaction(async (db) => {
+    await lockMediaReferences(db, contentMediaReferences(row.published));
+    return writeDraft(
+      { locale, draftVersion: baseVersion, publishedVersion: row.publishedVersion },
+      asJson(row.published),
+      user.id,
+      db,
+    );
+  });
 
   return ok(
     {

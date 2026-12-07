@@ -1,33 +1,21 @@
-import { prisma } from "@/lib/server/db";
+import type { Prisma } from "@prisma/client";
+import { contentMediaReferences, matchesMediaUrl } from "@/lib/server/media-references";
 
-function containsMedia(value: unknown, mediaId: string, mediaUrl: string, key = ""): boolean {
-  if (typeof value === "string") {
-    const lowerKey = key.toLowerCase();
-    if (lowerKey.endsWith("mediaid")) return value === mediaId;
-    // Legacy rows may reference media by URL instead of media id.
-    if (lowerKey.endsWith("url")) return value === mediaUrl;
-    return false;
-  }
-  if (Array.isArray(value)) {
-    return value.some((item) => containsMedia(item, mediaId, mediaUrl, key));
-  }
-  if (typeof value === "object" && value !== null) {
-    return Object.entries(value).some(([childKey, childValue]) =>
-      containsMedia(childValue, mediaId, mediaUrl, childKey),
-    );
-  }
-  return false;
+function containsMedia(value: unknown, mediaId: string, mediaUrl: string) {
+  return contentMediaReferences(value).some((reference) =>
+    "id" in reference ? reference.id === mediaId : matchesMediaUrl(reference.url, mediaUrl),
+  );
 }
 
-export async function findMediaUsage(mediaId: string, mediaUrl: string): Promise<string[]> {
+export async function findMediaUsage(db: Prisma.TransactionClient, mediaId: string, mediaUrl: string): Promise<string[]> {
   const [projects, gallery, clients, staticRows, versions] = await Promise.all([
-    prisma.project.count({ where: { mediaId } }),
-    prisma.galleryItem.count({ where: { mediaId } }),
-    prisma.client.count({ where: { mediaId } }),
-    prisma.staticContent.findMany({
+    db.project.count({ where: { mediaId } }),
+    db.galleryItem.count({ where: { mediaId } }),
+    db.client.count({ where: { mediaId } }),
+    db.staticContent.findMany({
       select: { locale: true, draft: true, published: true },
     }),
-    prisma.contentVersion.findMany({
+    db.contentVersion.findMany({
       select: { locale: true, version: true, content: true },
     }),
   ]);

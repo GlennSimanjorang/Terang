@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { ApiError } from "@/lib/server/api";
 import { prisma } from "@/lib/server/db";
 
 export const mediaPublicSelect = {
@@ -55,7 +54,7 @@ export const projectCreateSchema = z.object({
     .trim()
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug hanya boleh huruf kecil, angka, dan tanda hubung.")
     .optional(),
-  mediaId: z.string().min(1).optional(),
+  mediaId: z.string().trim().min(1).nullish(),
   order: z.number().int().nonnegative().optional(),
   isFeatured: z.boolean().optional(),
   isPublished: z.boolean().optional(),
@@ -120,15 +119,6 @@ export const testimonialCreateSchema = z.object({
 });
 
 export const testimonialUpdateSchema = testimonialCreateSchema.partial();
-
-export async function assertMediaExists(mediaId: string) {
-  const media = await prisma.media.findUnique({ where: { id: mediaId }, select: { id: true } });
-  if (!media) {
-    throw new ApiError(422, "VALIDATION_ERROR", "Media tidak ditemukan.", [
-      { path: "mediaId", message: "Media tidak ditemukan." },
-    ]);
-  }
-}
 
 export function slugify(value: string) {
   return value

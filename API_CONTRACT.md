@@ -458,7 +458,7 @@ Semua endpoint di bawah ini wajib menyertakan header `Authorization: Bearer <tok
 
 **Endpoint terautentikasi (admin dan editor):**
 - `GET /api/v1/auth/me` — profil user yang sedang login
-- `POST /api/v1/auth/logout` — body `{ "refreshToken" }`; mencabut sesi tersebut
+- `POST /api/v1/auth/logout` — body `{ "refreshToken" }`; mencabut keluarga sesi yang dimiliki user dan semua penerusnya. Pasangan access token yang belum kedaluwarsa dan refresh token dari sesi yang sama tetap dapat menyelesaikan logout jika rotasi sudah menang terlebih dahulu. Pasangan ini hanya berlaku untuk logout.
 - `POST /api/v1/auth/logout-all` — mencabut semua sesi milik user
 - `PATCH /api/v1/auth/password` — body `{ "currentPassword", "newPassword" }`; mencabut semua sesi lain
 
@@ -481,11 +481,11 @@ Semua endpoint di bawah ini wajib menyertakan header `Authorization: Bearer <tok
 ```
 
 **Aturan:**
-- **Login:** email salah dan password salah dijawab sama (`401 INVALID_CREDENTIALS`) agar email terdaftar tidak bisa ditebak. Lima kali gagal berturut-turut untuk kombinasi email dan IP dalam 15 menit mengunci login 15 menit (`429 TOO_MANY_ATTEMPTS` dengan header `Retry-After`). Akun `disabled` dengan kredensial benar: `403 ACCOUNT_DISABLED`.
-- **Refresh:** token lama langsung tidak berlaku setelah dipakai. Jika token lama dipakai lagi, BE menganggapnya bocor: `401 REFRESH_TOKEN_REUSED` dan seluruh sesi itu dicabut (user harus login ulang).
+- **Login:** email salah dan password salah dijawab sama (`401 INVALID_CREDENTIALS`). Saat ini lima kegagalan per email dalam satu proses selama 15 menit mengunci login 15 menit (`429 TOO_MANY_ATTEMPTS` dengan header `Retry-After`). Pembatasan gabungan email dan IP lintas instance belum tersedia. Akun `disabled` dengan kredensial benar: `403 ACCOUNT_DISABLED`. Akses CMS dan refresh hanya berlaku untuk akun `active`.
+- **Refresh:** token lama langsung tidak berlaku setelah dipakai. Pemakaian ulang token yang sudah dirotasi dan belum kedaluwarsa menghasilkan `401 REFRESH_TOKEN_REUSED` dan mencabut keluarga sesi tersebut, termasuk penerusnya. Login lain tetap berlaku. Token kedaluwarsa menghasilkan `401 INVALID_REFRESH_TOKEN`. Jika rotasi sudah selesai sebelum autentikasi `logout-all`, ulangi logout-all dengan access token terkini.
 - **Password:** minimal 12 karakter, maksimal 128, tidak boleh sama dengan email. `currentPassword` yang salah pada `PATCH /auth/password` dijawab `422 VALIDATION_ERROR` dengan `details` pada field tersebut.
 - **Lupa password:** `forgot-password` selalu menjawab `202` tanpa membocorkan apakah email terdaftar. Email berisi link sekali pakai berlaku 1 jam; maksimal 3 permintaan per jam per email. `reset-password` mencabut semua sesi user.
-- **Undangan:** token berlaku 72 jam dan sekali pakai. `accept-invite` mengaktifkan akun dan langsung mengembalikan token seperti login.
+- **Undangan:** token berlaku 72 jam dan sekali pakai. Pengiriman ulang menggantikan token sebelumnya selama akun berstatus `invited`. `accept-invite` mengaktifkan akun dan langsung mengembalikan token seperti login.
 
 **Kode error auth:**
 
@@ -607,9 +607,17 @@ Aturan:
 ### 3.7 Manajemen Media / Aset Gambar
 Untuk mengganti foto placeholder (Hero, Introduction, Capabilities, Projects, Gallery, Clients, Contact CTA).
 
-- `POST /api/v1/admin/media` — Upload gambar (`multipart/form-data`, field `file`, `folder`) → mengembalikan `id`, `url`, `width`, `height`, `mimeType`
+- `GET /api/v1/admin/media` — Daftar media untuk admin dan editor. Query opsional: `page` (default 1), `limit` (default 20, maksimal 100), `folder`, dan `search` (1–120 karakter setelah trim). `page` dan `limit` harus bilangan bulat positif. `search` mencari substring literal tanpa membedakan huruf besar/kecil pada ID, URL publik, atau MIME. Urutan `createdAt DESC, id DESC`.
+- `GET /api/v1/admin/media/:id` — Detail untuk admin dan editor. ID yang tidak ditemukan menghasilkan `404 NOT_FOUND`.
+- `POST /api/v1/admin/media` — Upload untuk admin dan editor (`multipart/form-data`, field `file`, `folder`) → `201` dengan `id`, `url`, `width`, `height`, `mimeType`.
   - `folder`: `hero` | `introduction` | `capabilities` | `projects` | `gallery` | `clients` | `contact`
-- `DELETE /api/v1/admin/media/:id` — Hapus file dari storage/CDN
+- `DELETE /api/v1/admin/media/:id` — Khusus admin. Mengembalikan `200` dengan `data.deleted: true`. Media yang direferensikan oleh koleksi, draft, konten published, atau snapshot riwayat menghasilkan `409 MEDIA_IN_USE` dengan lokasi referensi pada `error.details`. ID yang tidak ditemukan menghasilkan `404 NOT_FOUND`.
+
+DTO daftar dan detail memuat `id`, `url`, `mimeType`, `size` (byte), `width`, `height`, `folder`, dan `createdAt`. Nama asli file tidak tersimpan. Segmen terakhir URL bisa dipakai sebagai nama aset. Respons daftar memuat array pada `data` dan `meta.pagination` berisi `page`, `limit`, `total`, dan `totalPages`. Hasil kosong memakai `data: []` dan `totalPages: 0` jika totalnya nol. Query invalid menghasilkan `422 VALIDATION_ERROR` pada field terkait. Rute memakai autentikasi Bearer dan aturan peran standar.
+
+Upload memeriksa format dan mendekode JPEG, PNG, WebP, AVIF, atau GIF. MIME harus sesuai dengan format yang terdeteksi. Ukuran file mengikuti `MEDIA_MAX_BYTES` (default 10 MiB). Batas gambar adalah 8192 piksel per sisi, 256 frame, dan 33.554.432 piksel total. Format tidak sesuai, file rusak, atau batas terlampaui menghasilkan `422 VALIDATION_ERROR`.
+
+Penyimpanan referensi mengunci aset selama transaksi. Jika penghapusan menang lebih dahulu, referensi baru ke aset tersebut ditolak dengan `422 VALIDATION_ERROR`. Jika referensi sudah tersimpan, penghapusan ditolak dengan `409 MEDIA_IN_USE`. Konflik transaksi database yang dapat dicoba ulang menghasilkan `409 CONFLICT`. Upload yang terkelola berhenti dapat diakses dari origin setelah baris media dihapus. Cleanup file berlangsung setelah commit dan dapat memerlukan rekonsiliasi operator. Cache yang sudah tersimpan di luar origin mengikuti kebijakan cache layanan tersebut.
 
 ### 3.8 Pengaturan Situs & Kontak (`Settings`)
 Mengelola kontak footer, sosial media, dan teks pembuka WhatsApp untuk tombol CTA.
@@ -666,6 +674,7 @@ Aturan:
 - Tidak ada `DELETE`: akun cukup dinonaktifkan agar `updatedBy` dan `publishedBy` pada riwayat konten tetap menunjuk ke pengguna yang valid.
 - Mengubah `role` atau menonaktifkan akun mencabut semua sesi pengguna itu.
 - Admin tidak boleh mengubah `role` atau `status` akunnya sendiri: `403 CANNOT_MODIFY_SELF`.
+- Perubahan status ke `active` mengaktifkan kembali akun yang sudah menyelesaikan undangan. Untuk undangan yang belum diterima, aktivasi dilakukan melalui `accept-invite`.
 - Harus selalu ada minimal satu admin dengan status `active`: `409 LAST_ADMIN`.
 - Email harus unik: `409 EMAIL_EXISTS`.
 - Admin pertama dibuat lewat seed atau CLI saat deploy, bukan lewat endpoint.

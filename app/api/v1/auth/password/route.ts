@@ -3,10 +3,12 @@ import { ApiError, ok, parseJson, validate, withApi } from "@/lib/server/api";
 import {
   authenticate,
   hashPassword,
+  invalidatePasswordResets,
+  requireActiveSession,
   revokeAllSessions,
   verifyPassword,
+  withUserLock,
 } from "@/lib/server/auth";
-import { prisma } from "@/lib/server/db";
 
 export const runtime = "nodejs";
 
@@ -22,12 +24,10 @@ export const PATCH = withApi(async (request: Request) => {
   const { user, sessionId } = await authenticate(request);
   const body = validate(schema, await parseJson(request));
 
-  const valid = await verifyPassword(body.currentPassword, user.passwordHash);
-  if (!valid) {
-    throw new ApiError(422, "VALIDATION_ERROR", "Password saat ini salah.", [
-      { path: "currentPassword", message: "Password saat ini salah." },
-    ]);
-  }
+  const invalidPassword = () => new ApiError(422, "VALIDATION_ERROR", "Password saat ini salah.", [
+    { path: "currentPassword", message: "Password saat ini salah." },
+  ]);
+  if (!await verifyPassword(body.currentPassword, user.passwordHash)) throw invalidPassword();
 
   if (body.newPassword.toLowerCase() === user.email.toLowerCase()) {
     throw new ApiError(422, "VALIDATION_ERROR", "Password tidak boleh sama dengan email.", [
@@ -35,11 +35,15 @@ export const PATCH = withApi(async (request: Request) => {
     ]);
   }
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash: await hashPassword(body.newPassword) },
+  const passwordHash = await hashPassword(body.newPassword);
+  await withUserLock(user.id, async (db) => {
+    const { user: current } = await requireActiveSession(user.id, sessionId, db);
+    if (current.passwordHash !== user.passwordHash) throw invalidPassword();
+
+    await db.user.update({ where: { id: user.id }, data: { passwordHash } });
+    await invalidatePasswordResets(db, user.id);
+    await revokeAllSessions(db, user.id, sessionId);
   });
-  await revokeAllSessions(user.id, sessionId);
 
   return ok({ updated: true });
 });

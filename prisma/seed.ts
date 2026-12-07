@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { loadEnvConfig } from "@next/env";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "../lib/server/password";
+import { contentMediaReferences, lockMediaReferences } from "../lib/server/media-references";
 import {
   DEFAULT_SETTINGS,
   SEED_MEDIA,
@@ -36,29 +37,24 @@ async function seedMedia() {
 async function seedContent() {
   for (const locale of locales) {
     const content = defaultStaticContent(locale);
-    const row = await prisma.staticContent.upsert({
-      where: { locale },
-      update: {},
-      create: {
-        locale,
-        draft: content,
-        published: content,
-        draftVersion: 1,
-        publishedVersion: 1,
-        publishedAt: new Date(),
-      },
-    });
-
-    await prisma.contentVersion.upsert({
-      where: { locale_version: { locale, version: row.publishedVersion } },
-      update: {},
-      create: {
-        locale,
-        version: row.publishedVersion,
-        content: row.published as Prisma.InputJsonValue,
-        publishedAt: row.publishedAt ?? new Date(),
-      },
-    });
+    const existing = await prisma.staticContent.findUnique({ where: { locale } });
+    const snapshot = existing ? existing.published : content;
+    const version = existing?.publishedVersion ?? 1;
+    const publishedAt = existing?.publishedAt ?? new Date();
+    await prisma.$transaction(async (db) => {
+      await lockMediaReferences(db, contentMediaReferences(snapshot));
+      if (!existing) {
+        await db.staticContent.upsert({
+          where: { locale }, update: {},
+          create: { locale, draft: content, published: content, draftVersion: 1, publishedVersion: 1, publishedAt },
+        });
+      }
+      await db.contentVersion.upsert({
+        where: { locale_version: { locale, version } },
+        update: {},
+        create: { locale, version, content: snapshot as Prisma.InputJsonValue, publishedAt },
+      });
+    }, { isolationLevel: "ReadCommitted" });
   }
   console.log("Konten statis: draft dan published awal siap.");
 }
@@ -73,19 +69,17 @@ async function seedCollections() {
   }
 
   for (const project of seedProjects()) {
-    await prisma.project.upsert({
-      where: { id: project.id },
-      update: {},
-      create: project,
-    });
+    await prisma.$transaction(async (db) => {
+      await lockMediaReferences(db, [{ path: "mediaId", id: project.mediaId }]);
+      await db.project.upsert({ where: { id: project.id }, update: {}, create: project });
+    }, { isolationLevel: "ReadCommitted" });
   }
 
   for (const item of seedGallery()) {
-    await prisma.galleryItem.upsert({
-      where: { id: item.id },
-      update: {},
-      create: item,
-    });
+    await prisma.$transaction(async (db) => {
+      await lockMediaReferences(db, [{ path: "mediaId", id: item.mediaId }]);
+      await db.galleryItem.upsert({ where: { id: item.id }, update: {}, create: item });
+    }, { isolationLevel: "ReadCommitted" });
   }
 
   console.log("Koleksi: layanan, proyek, dan galeri awal siap.");
@@ -142,19 +136,20 @@ async function seedAdmin() {
     throw new Error("SEED_ADMIN_PASSWORD tidak boleh sama dengan email.");
   }
 
+  const passwordHash = await hashPassword(password);
   await prisma.user.upsert({
     where: { email },
     update: {
       role: "admin",
       status: "active",
-      passwordHash: await bcrypt.hash(password, 12),
+      passwordHash,
     },
     create: {
       name,
       email,
       role: "admin",
       status: "active",
-      passwordHash: await bcrypt.hash(password, 12),
+      passwordHash,
     },
   });
 

@@ -1,6 +1,7 @@
 import { ApiError, ok, parseJson, validate, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
-import { assertMediaExists, clientCreateSchema, mediaPublicSelect } from "@/lib/server/collections";
+import { clientCreateSchema, mediaPublicSelect } from "@/lib/server/collections";
+import { withCollectionMedia } from "@/lib/server/media-references";
 import { prisma } from "@/lib/server/db";
 import { triggerRevalidate } from "@/lib/server/revalidate";
 
@@ -22,10 +23,9 @@ export const POST = withApi(async (request: Request) => {
   if (body.isApproved === true && user.role !== "admin") {
     throw new ApiError(403, "FORBIDDEN", "Hanya admin yang dapat menyetujui logo klien.");
   }
-  await assertMediaExists(body.mediaId);
   const max = await prisma.client.aggregate({ _max: { order: true } });
 
-  const client = await prisma.client.create({
+  const client = await withCollectionMedia(body.mediaId, (db) => db.client.create({
     data: {
       name: body.name,
       mediaId: body.mediaId,
@@ -36,7 +36,7 @@ export const POST = withApi(async (request: Request) => {
       isPublished: body.isPublished ?? true,
     },
     include: { media: { select: mediaPublicSelect } },
-  });
+  }));
   triggerRevalidate("collection.changed", ["content", "clients-trust"], ["id", "en"]);
   return ok(client, {}, 201);
 });

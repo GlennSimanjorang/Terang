@@ -1,6 +1,7 @@
 import { asJson, ok, parseJson, validate, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
 import { projectCreateSchema, uniqueProjectSlug } from "@/lib/server/collections";
+import { withCollectionMedia } from "@/lib/server/media-references";
 import { prisma } from "@/lib/server/db";
 import { triggerRevalidate } from "@/lib/server/revalidate";
 
@@ -19,7 +20,7 @@ export const POST = withApi(async (request: Request) => {
   const max = await prisma.project.aggregate({ _max: { order: true } });
   const slug = body.slug ?? (await uniqueProjectSlug(body.translations.id.title));
 
-  const project = await prisma.project.create({
+  const project = await withCollectionMedia(body.mediaId, (db) => db.project.create({
     data: {
       slug,
       mediaId: body.mediaId ?? null,
@@ -28,7 +29,7 @@ export const POST = withApi(async (request: Request) => {
       isPublished: body.isPublished ?? true,
       translations: asJson(body.translations),
     },
-  });
+  }));
   triggerRevalidate("collection.changed", ["content", "projects"], ["id", "en"]);
   return ok(project, {}, 201);
 });

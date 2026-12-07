@@ -1,9 +1,10 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
-import type { User } from "@prisma/client";
+import type { Prisma, User } from "@prisma/client";
 import { prisma } from "@/lib/server/db";
 import { ApiError } from "@/lib/server/api";
+
+export { hashPassword, verifyPassword } from "@/lib/server/password";
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 export const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -69,15 +70,6 @@ export function publicUser(user: Pick<User, "id" | "name" | "email" | "role" | "
   };
 }
 
-export async function hashPassword(password: string) {
-  return bcrypt.hash(password, 12);
-}
-
-export async function verifyPassword(password: string, hash: string | null) {
-  if (!hash) return false;
-  return bcrypt.compare(password, hash);
-}
-
 export function createOpaqueToken() {
   return randomBytes(48).toString("base64url");
 }
@@ -108,16 +100,16 @@ async function signAccessToken(user: User, sessionId: string) {
 
 async function decodeToken(token: string) {
   try {
-    const { payload } = await jwtVerify(token, getSecret());
+    const { payload } = await jwtVerify(token, getSecret(), { algorithms: ["HS256"], requiredClaims: ["exp"] });
     return payload;
   } catch {
     throw new ApiError(401, "UNAUTHORIZED", "Access token tidak valid atau kedaluwarsa.");
   }
 }
 
-export async function createSession(user: User) {
+export async function createSession(user: User, db: Prisma.TransactionClient) {
   const refreshToken = createOpaqueToken();
-  const session = await prisma.session.create({
+  const session = await db.session.create({
     data: {
       userId: user.id,
       refreshTokenHash: hashToken(refreshToken),
@@ -156,7 +148,7 @@ function bearerToken(request: Request) {
   return token || null;
 }
 
-export async function authenticate(request: Request): Promise<AuthContext> {
+export async function readAccessIdentity(request: Request) {
   const token = bearerToken(request);
   if (!token) {
     throw new ApiError(401, "UNAUTHORIZED", "Access token wajib dikirim.");
@@ -167,12 +159,20 @@ export async function authenticate(request: Request): Promise<AuthContext> {
     throw new ApiError(401, "UNAUTHORIZED", "Access token tidak valid.");
   }
 
-  const session = await prisma.session.findUnique({
-    where: { id: payload.sid },
+  return { userId: payload.sub, sessionId: payload.sid };
+}
+
+export async function requireActiveSession(
+  userId: string,
+  sessionId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<AuthContext> {
+  const session = await db.session.findUnique({
+    where: { id: sessionId },
     include: { user: true },
   });
 
-  if (!session || session.userId !== payload.sub) {
+  if (!session || session.userId !== userId) {
     throw new ApiError(401, "UNAUTHORIZED", "Sesi tidak aktif. Silakan login kembali.");
   }
   if (session.revokedAt) {
@@ -184,8 +184,16 @@ export async function authenticate(request: Request): Promise<AuthContext> {
   if (session.user.status === "disabled") {
     throw new ApiError(403, "ACCOUNT_DISABLED", "Akun dinonaktifkan.");
   }
+  if (session.user.status !== "active") {
+    throw new ApiError(401, "UNAUTHORIZED", "Akun belum aktif.");
+  }
 
   return { user: session.user, sessionId: session.id };
+}
+
+export async function authenticate(request: Request): Promise<AuthContext> {
+  const { userId, sessionId } = await readAccessIdentity(request);
+  return requireActiveSession(userId, sessionId);
 }
 
 export async function requireRole(request: Request, roles: Array<"admin" | "editor">) {
@@ -196,21 +204,51 @@ export async function requireRole(request: Request, roles: Array<"admin" | "edit
   return context;
 }
 
-export async function revokeSession(sessionId: string) {
-  await prisma.session.updateMany({
-    where: { id: sessionId, revokedAt: null },
-    data: { revokedAt: new Date() },
-  });
+export async function lockUsers(db: Prisma.TransactionClient, ...userIds: string[]) {
+  await db.$queryRaw`
+    SELECT "id" FROM "User" WHERE "id" = ANY(${userIds}::text[])
+    ORDER BY "id" FOR UPDATE
+  `;
 }
 
-export async function revokeAllSessions(userId: string, exceptSessionId?: string) {
-  await prisma.session.updateMany({
+export function withUserLock<Result>(userId: string, run: (db: Prisma.TransactionClient) => Promise<Result>) {
+  return prisma.$transaction(async (db) => {
+    await lockUsers(db, userId);
+    return run(db);
+  }, { isolationLevel: "ReadCommitted" });
+}
+
+export async function revokeSessionFamily(db: Prisma.TransactionClient, userId: string, sessionId: string) {
+  // Every predecessor was revoked when it rotated. Only this member and its successors can still matter.
+  await db.$executeRaw`
+    WITH RECURSIVE family(id) AS (
+      SELECT "id" FROM "Session" WHERE "id" = ${sessionId} AND "userId" = ${userId}
+      UNION
+      SELECT successor."id" FROM family
+      JOIN "Session" AS predecessor ON predecessor."id" = family.id
+      JOIN "Session" AS successor ON successor."id" = predecessor."replacedBySessionId"
+      WHERE successor."userId" = ${userId}
+    )
+    UPDATE "Session" SET "revokedAt" = ${new Date()}
+    WHERE "id" IN (SELECT id FROM family) AND "revokedAt" IS NULL
+  `;
+}
+
+export async function revokeAllSessions(db: Prisma.TransactionClient, userId: string, exceptSessionId?: string) {
+  await db.session.updateMany({
     where: {
       userId,
       revokedAt: null,
       ...(exceptSessionId ? { id: { not: exceptSessionId } } : {}),
     },
     data: { revokedAt: new Date() },
+  });
+}
+
+export async function invalidatePasswordResets(db: Prisma.TransactionClient, userId: string) {
+  await db.passwordResetToken.updateMany({
+    where: { userId, usedAt: null },
+    data: { usedAt: new Date() },
   });
 }
 

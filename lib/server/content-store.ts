@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ApiError } from "@/lib/server/api";
 import { prisma } from "@/lib/server/db";
 import { defaultStaticContent } from "@/lib/server/defaults";
+import { contentMediaReferences, lockMediaReferences, mediaTransaction } from "@/lib/server/media-references";
 import type { Locale } from "@/types/i18n";
 
 export async function ensureContentRow(locale: Locale): Promise<StaticContent> {
@@ -11,17 +12,20 @@ export async function ensureContentRow(locale: Locale): Promise<StaticContent> {
   if (existing) return existing;
 
   const content = defaultStaticContent(locale);
-  return prisma.staticContent.upsert({
-    where: { locale },
-    update: {},
-    create: {
-      locale,
-      draft: content,
-      published: content,
-      draftVersion: 1,
-      publishedVersion: 1,
-      publishedAt: new Date(),
-    },
+  return mediaTransaction(async (db) => {
+    await lockMediaReferences(db, contentMediaReferences(content));
+    return db.staticContent.upsert({
+      where: { locale },
+      update: {},
+      create: {
+        locale,
+        draft: content,
+        published: content,
+        draftVersion: 1,
+        publishedVersion: 1,
+        publishedAt: new Date(),
+      },
+    });
   });
 }
 

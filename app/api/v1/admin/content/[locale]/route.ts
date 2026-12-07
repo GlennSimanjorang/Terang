@@ -5,7 +5,7 @@ import { validateContentMedia, validateContentPatch } from "@/lib/server/content
 import {
   assertDraftVersion, contentStatus, draftVersionRequestSchema, ensureContentRow, hasUnpublishedChanges, writeDraft,
 } from "@/lib/server/content-store";
-import { prisma } from "@/lib/server/db";
+import { mediaTransaction } from "@/lib/server/media-references";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,10 +37,10 @@ export const PATCH = withApi<Context>(async (request, context) => {
   assertDraftVersion(row, body.baseVersion);
 
   const draft = { ...(row.draft as Record<string, unknown>), ...patch };
-  const updated = await prisma.$transaction(async (tx) => {
+  const updated = await mediaTransaction(async (tx) => {
     await validateContentMedia(patch, tx);
     return writeDraft({ locale, draftVersion: body.baseVersion }, asJson(draft), user.id, tx);
-  }, { isolationLevel: "ReadCommitted" });
+  });
 
   return ok(
     {

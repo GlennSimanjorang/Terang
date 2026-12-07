@@ -27,6 +27,10 @@ Seed membuat admin pertama dari `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` yang 
 
 Untuk menguji validasi konten dan perubahan draft serentak, jalankan `node scripts/content-regression.mjs`. Skrip membutuhkan PostgreSQL lokal dan izin membuat database. Skrip memakai koneksi `terang_dev` untuk membuat database uji terpisah, lalu menjalankan migrasi dan seed di database uji. Server, media, dan webhook pengujian berjalan secara terisolasi. Database dan direktori uji dihapus setelah pengujian.
 
+Pengujian sesi, undangan, reset password, dan perubahan admin serentak menggunakan `node scripts/auth-regression.mjs`. Skrip memakai isolasi yang sama dan menangkap email pada server loopback.
+
+Jalankan `node scripts/media-regression.mjs` untuk pengujian media dengan direktori default yang terisolasi. Tambahkan `--custom-directory` untuk smoke test `MEDIA_DIR` terpisah.
+
 ## Menjalankan dengan Docker
 
 ```bash
@@ -85,7 +89,7 @@ Semua endpoint publik menerima header `X-Preview-Token`. Dengan token valid, res
 - Galeri: `GET/POST /api/v1/admin/gallery`, `GET/PUT/DELETE /api/v1/admin/gallery/:id`, `PATCH /api/v1/admin/gallery/reorder`
 - Klien: `GET/POST /api/v1/admin/clients`, `GET/PUT/DELETE /api/v1/admin/clients/:id`
 - Testimoni: `GET/POST /api/v1/admin/testimonials`, `GET/PUT/DELETE /api/v1/admin/testimonials/:id`
-- Media: `POST /api/v1/admin/media`, `DELETE /api/v1/admin/media/:id`
+- Media: `GET/POST /api/v1/admin/media`, `GET/DELETE /api/v1/admin/media/:id`
 - Settings: `GET/PUT /api/v1/admin/settings`
 - Pengguna: `GET/POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/:id`, `POST /api/v1/admin/users/:id/resend-invite`
 - Preview: `POST /api/v1/admin/preview-token`
@@ -104,5 +108,11 @@ Semua endpoint publik menerima header `X-Preview-Token`. Dengan token valid, res
 - `GET /api/v1/projects` tanpa `featured` mengembalikan semua proyek published; `/content` memakai proyek `isFeatured` (fallback ke semua published bila tidak ada yang featured).
 - Undangan dan reset password dikirim lewat `MAIL_WEBHOOK_URL`. Di production, backend menolak mengirim email bila webhook belum diatur; token tidak pernah dicetak ke log production. Di development, tautan email dicetak ke log agar alur bisa diuji.
 - Rate limit login disimpan di memori proses dan dihitung per email (bukan per IP yang bisa dipalsukan lewat header). Untuk deployment multi-instance, ganti dengan Redis/DB.
+- Password yang baru ditulis memakai format bcrypt dengan prehash SHA-256 agar seluruh password diperiksa. Hash bcrypt lama masih bisa dibaca dan tetap memiliki batas historis 72 byte sampai password diganti atau direset. Deploy versi yang mendukung kedua format ke seluruh instance sebelum menerima penulisan password baru.
+- Rotasi, logout, dan perubahan kredensial menggunakan lock baris per akun. Riwayat `replacedBySessionId` menghubungkan penerus dalam satu keluarga sesi. Pertahankan riwayat ini selama kredensial terkait masih berlaku.
 - `DELETE /api/v1/admin/media/:id` menolak dengan `409 MEDIA_IN_USE` jika media masih dipakai proyek, galeri, klien, konten statis, atau versi konten. Respons admin hanya memilih field media yang aman; `storagePath` tidak pernah dikirim ke klien.
 - Foto galeri dan media lain disajikan dari route `/uploads/**`, jadi `MEDIA_DIR` bisa diarahkan ke volume Docker tanpa harus berada di dalam `public/`.
+- Upload menggunakan Sharp dari instalasi Next.js. Sertakan dependensi opsional Next.js untuk platform runtime. Format yang didukung diperiksa dengan decoder dan batas piksel/frame sebelum ditulis.
+- Penulis referensi mengambil lock bersama pada baris media dalam urutan ID. DELETE mengambil lock eksklusif sebelum memeriksa koleksi dan JSON konten. Jalankan perubahan melalui API atau seed agar lock ini dipakai. Penghapusan SQL langsung dapat melewati pemeriksaan JSON dan aturan API.
+- File dibuat sebelum insert media dan origin mensyaratkan baris media aktif. Jika insert ditolak secara pasti, server mencoba menghapus file. Jika hasil insert tidak diketahui, file dipertahankan untuk rekonsiliasi. DELETE commit ke database terlebih dahulu, kemudian mencoba menghapus file hingga tiga kali. Aset bundel berada di luar cleanup ini.
+- Pesan `[media] Cleanup pending` dan `[media] Verify upload insert before cleanup` mencantumkan path publik yang dihasilkan. Setelah menghentikan penulisan media dan memulihkan koneksi database, cocokkan nama file terkelola dengan baris media sebelum menghapus orphan di root upload. Crash sebelum insert atau setelah commit DELETE juga dapat menyisakan orphan. Arahkan CDN melalui origin ini dan kelola cache lama secara terpisah.

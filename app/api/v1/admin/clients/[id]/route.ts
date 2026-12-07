@@ -1,6 +1,7 @@
 import { ApiError, notFound, ok, parseJson, validate, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
-import { assertMediaExists, clientUpdateSchema, mediaPublicSelect } from "@/lib/server/collections";
+import { clientUpdateSchema, mediaPublicSelect } from "@/lib/server/collections";
+import { withCollectionMedia } from "@/lib/server/media-references";
 import { prisma } from "@/lib/server/db";
 import { triggerRevalidate } from "@/lib/server/revalidate";
 
@@ -26,14 +27,13 @@ export const PUT = withApi<Context>(async (request, context) => {
   if (body.isApproved === true && user.role !== "admin") {
     throw new ApiError(403, "FORBIDDEN", "Hanya admin yang dapat menyetujui logo klien.");
   }
-  if (body.mediaId) await assertMediaExists(body.mediaId);
 
   const existing = await prisma.client.findUnique({ where: { id }, select: { id: true } });
   if (!existing) notFound("Logo klien tidak ditemukan.");
 
   const isApproved = user.role === "admin" ? body.isApproved : undefined;
 
-  const client = await prisma.client.update({
+  const client = await withCollectionMedia(body.mediaId, (db) => db.client.update({
     where: { id },
     data: {
       ...(body.name === undefined ? {} : { name: body.name }),
@@ -45,7 +45,7 @@ export const PUT = withApi<Context>(async (request, context) => {
       ...(body.isPublished === undefined ? {} : { isPublished: body.isPublished }),
     },
     include: { media: { select: mediaPublicSelect } },
-  });
+  }));
   triggerRevalidate("collection.changed", ["content", "clients-trust"], ["id", "en"]);
   return ok(client);
 });

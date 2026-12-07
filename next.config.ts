@@ -6,6 +6,14 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [{ source: "/", destination: "/id", permanent: false }];
   },
+  async rewrites() {
+    return {
+      // Gate even the default public/uploads directory on a committed media record.
+      beforeFiles: [{ source: "/uploads/:path*", destination: "/api/media-file/:path*" }],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
 };
 
 export default nextConfig;

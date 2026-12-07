@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ApiError, ok, parseJson, validate, withApi } from "@/lib/server/api";
-import { hashPassword, hashToken, revokeAllSessions } from "@/lib/server/auth";
+import { hashPassword, hashToken, invalidatePasswordResets, revokeAllSessions, withUserLock } from "@/lib/server/auth";
 import { prisma } from "@/lib/server/db";
 
 export const runtime = "nodejs";
@@ -20,8 +20,9 @@ export const POST = withApi(async (request: Request) => {
     include: { user: true },
   });
 
-  if (!reset || reset.usedAt || reset.expiresAt.getTime() <= Date.now()) {
-    throw new ApiError(400, "INVALID_TOKEN", "Token reset tidak valid, kedaluwarsa, atau sudah dipakai.");
+  const invalidToken = () => new ApiError(400, "INVALID_TOKEN", "Token reset tidak valid, kedaluwarsa, atau sudah dipakai.");
+  if (!reset || reset.user.status !== "active" || reset.usedAt || reset.expiresAt <= new Date()) {
+    throw invalidToken();
   }
 
   if (body.newPassword.toLowerCase() === reset.user.email.toLowerCase()) {
@@ -31,21 +32,21 @@ export const POST = withApi(async (request: Request) => {
   }
 
   const passwordHash = await hashPassword(body.newPassword);
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: reset.userId },
-      data: { passwordHash },
-    }),
-    prisma.passwordResetToken.update({
-      where: { id: reset.id },
-      data: { usedAt: new Date() },
-    }),
-    prisma.passwordResetToken.updateMany({
-      where: { userId: reset.userId, usedAt: null },
-      data: { usedAt: new Date() },
-    }),
-  ]);
-  await revokeAllSessions(reset.userId);
+  await withUserLock(reset.userId, async (db) => {
+    const user = await db.user.findUnique({ where: { id: reset.userId }, select: { status: true } });
+    if (user?.status !== "active") throw invalidToken();
+
+    const now = new Date();
+    const claimed = await db.passwordResetToken.updateMany({
+      where: { id: reset.id, userId: reset.userId, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
+    });
+    if (!claimed.count) throw invalidToken();
+
+    await db.user.update({ where: { id: reset.userId }, data: { passwordHash } });
+    await invalidatePasswordResets(db, reset.userId);
+    await revokeAllSessions(db, reset.userId);
+  });
 
   return ok({ reset: true });
 });

@@ -1,116 +1,87 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { imageSize } from "image-size";
+﻿import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { ApiError, ok, withApi } from "@/lib/server/api";
+import { ok, validate, validationError, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
+import { mediaPublicSelect } from "@/lib/server/collections";
 import { prisma } from "@/lib/server/db";
+import { readUploadForm, validateImage } from "@/lib/server/media-image";
+import { mediaFolders } from "@/lib/server/media-references";
+import { removeUpload, writeUpload } from "@/lib/server/media-storage";
 
 export const runtime = "nodejs";
 
-const folderSchema = z.enum([
-  "hero",
-  "introduction",
-  "capabilities",
-  "projects",
-  "gallery",
-  "clients",
-  "contact",
-]);
+const folderSchema = z.enum(mediaFolders);
+const rejectedInsertCodes = new Set(["P2000", "P2002", "P2003", "P2004", "P2011", "P2012", "P2013", "P2020"]);
+const positiveInteger = z.string().regex(/^\d+$/, "Gunakan bilangan bulat positif.")
+  .transform(Number).pipe(z.number().int().positive().max(2_147_483_647));
+const listSchema = z.object({
+  page: positiveInteger.optional(),
+  limit: positiveInteger.refine((value) => value <= 100, "Maksimal 100.").optional(),
+  folder: folderSchema.optional(),
+  search: z.string().trim().min(1).max(120).optional(),
+});
 
-const MAX_BYTES = Number(process.env.MEDIA_MAX_BYTES ?? 10 * 1024 * 1024);
+export const GET = withApi(async (request: Request) => {
+  await requireRole(request, ["admin", "editor"]);
+  const params = new URL(request.url).searchParams;
+  const { page = 1, limit = 20, folder, search } = validate(listSchema, {
+    page: params.get("page") ?? undefined,
+    limit: params.get("limit") ?? undefined,
+    folder: params.get("folder") ?? undefined,
+    search: params.get("search") ?? undefined,
+  });
+  const skip = (page - 1) * limit;
+  if (skip > 2_147_483_647) validationError("page", "Nomor halaman terlalu besar.");
 
-const extensions: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "image/avif": "avif",
-  "image/gif": "gif",
-};
+  const contains = search?.replace(/[\\%_]/g, "\\$&");
+  const where = {
+    ...(folder ? { folder } : {}),
+    ...(contains ? { OR: [
+      { id: { contains, mode: "insensitive" as const } },
+      { url: { contains, mode: "insensitive" as const } },
+      { mimeType: { contains, mode: "insensitive" as const } },
+    ] } : {}),
+  };
+  const [items, total] = await prisma.$transaction([
+    prisma.media.findMany({
+      where, skip, take: limit, select: mediaPublicSelect,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    }),
+    prisma.media.count({ where }),
+  ], { isolationLevel: "RepeatableRead" });
+
+  return ok(items, { pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+});
 
 export const POST = withApi(async (request: Request) => {
   await requireRole(request, ["admin", "editor"]);
-
-  let form: FormData;
-  try {
-    form = await request.formData();
-  } catch {
-    throw new ApiError(400, "INVALID_JSON", "Request harus berupa multipart/form-data.");
-  }
-
+  const form = await readUploadForm(request);
   const file = form.get("file");
-  const folderValue = form.get("folder");
-  if (!(file instanceof File)) {
-    throw new ApiError(422, "VALIDATION_ERROR", "Field file wajib berisi gambar.", [
-      { path: "file", message: "File wajib diunggah." },
-    ]);
-  }
-  const folder = folderSchema.safeParse(folderValue);
-  if (!folder.success) {
-    throw new ApiError(422, "VALIDATION_ERROR", "Folder media tidak valid.", [
-      { path: "folder", message: "Gunakan folder yang tersedia." },
-    ]);
-  }
-  if (file.size > MAX_BYTES) {
-    throw new ApiError(422, "VALIDATION_ERROR", "Ukuran file terlalu besar.", [
-      { path: "file", message: `Maksimal ${Math.floor(MAX_BYTES / 1024 / 1024)} MB.` },
-    ]);
-  }
+  if (!(file instanceof File)) validationError("file", "Field file wajib berisi gambar.");
+  const folder = folderSchema.safeParse(form.get("folder"));
+  if (!folder.success) validationError("folder", "Gunakan folder yang tersedia.");
 
-  const extension = extensions[file.type];
-  if (!extension) {
-    throw new ApiError(422, "VALIDATION_ERROR", "Tipe file tidak didukung.", [
-      { path: "file", message: "Gunakan JPEG, PNG, WebP, AVIF, atau GIF." },
-    ]);
-  }
+  const { extension, mimeType, buffer, width, height } = await validateImage(file);
+  const pathname = `/uploads/${folder.data}/${randomUUID()}.${extension}`;
+  const url = (process.env.MEDIA_BASE_URL ?? "").replace(/\/$/, "") + pathname;
+  const storagePath = await writeUpload(pathname, buffer);
 
-  const buffer = Buffer.from(await file.arrayBuffer());
-  let width = 0;
-  let height = 0;
+  let media;
   try {
-    const size = imageSize(buffer);
-    width = size.width ?? 0;
-    height = size.height ?? 0;
-  } catch {
-    throw new ApiError(422, "VALIDATION_ERROR", "File gambar tidak dapat dibaca.", [
-      { path: "file", message: "File gambar rusak atau tidak valid." },
-    ]);
+    media = await prisma.media.create({
+      data: { url, storagePath, width, height, mimeType, folder: folder.data, size: file.size },
+      select: { id: true, url: true, width: true, height: true, mimeType: true },
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && rejectedInsertCodes.has(error.code)) {
+      await removeUpload(pathname);
+    } else {
+      // A connection failure can leave the insert outcome unknown.
+      console.warn("[media] Verify upload insert before cleanup", pathname);
+    }
+    throw error;
   }
 
-  const filename = `${randomUUID()}.${extension}`;
-  const storageDir = process.env.MEDIA_DIR
-    ? path.join(/* turbopackIgnore: true */ path.resolve(process.env.MEDIA_DIR), folder.data)
-    : path.join(/* turbopackIgnore: true */ process.cwd(), "public", "uploads", folder.data);
-  const storagePath = path.join(/* turbopackIgnore: true */ storageDir, filename);
-
-  await mkdir(storageDir, { recursive: true });
-  await writeFile(storagePath, buffer);
-
-  const base = (process.env.MEDIA_BASE_URL ?? "").replace(/\/$/, "");
-  const url = `${base}/uploads/${folder.data}/${filename}`;
-
-  const media = await prisma.media.create({
-    data: {
-      url,
-      storagePath,
-      width,
-      height,
-      mimeType: file.type,
-      folder: folder.data,
-      size: file.size,
-    },
-  });
-
-  return ok(
-    {
-      id: media.id,
-      url: media.url,
-      width: media.width,
-      height: media.height,
-      mimeType: media.mimeType,
-    },
-    {},
-    201,
-  );
+  return ok(media, {}, 201);
 });

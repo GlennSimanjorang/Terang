@@ -8,6 +8,7 @@ import {
   createSession,
   recordFailedLogin,
   verifyPassword,
+  withUserLock,
 } from "@/lib/server/auth";
 import { prisma } from "@/lib/server/db";
 
@@ -39,12 +40,20 @@ export const POST = withApi(async (request: Request) => {
     throw new ApiError(401, "INVALID_CREDENTIALS", "Email atau password salah.");
   }
 
-  clearLoginAttempts(email);
-  const tokens = await createSession(user);
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { lastLoginAt: new Date() },
+  const session = await withUserLock(user.id, async (db) => {
+    const current = await db.user.findUnique({ where: { id: user.id } });
+    if (current?.status === "disabled") {
+      throw new ApiError(403, "ACCOUNT_DISABLED", "Akun dinonaktifkan.");
+    }
+    if (current?.status !== "active" || current.passwordHash !== user.passwordHash) {
+      throw new ApiError(401, "INVALID_CREDENTIALS", "Email atau password salah.");
+    }
+
+    const tokens = await createSession(current, db);
+    await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    return authPayload(current, tokens);
   });
 
-  return ok(authPayload(user, tokens));
+  clearLoginAttempts(email);
+  return ok(session);
 });
