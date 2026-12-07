@@ -722,7 +722,8 @@ Aturan:
 }
 ```
 - Kunci tingkat atas yang dikirim **menggantikan seluruh isi** kunci itu; kunci yang tidak dikirim tidak berubah.
-- `baseVersion` wajib dan harus sama dengan `draftVersion` saat ini. Jika tidak, respons `409 VERSION_CONFLICT` dengan `details.currentVersion`, supaya dua editor tidak saling menimpa.
+- `baseVersion` wajib dan harus sama dengan `draftVersion` saat ini. Jika tidak, respons `409 VERSION_CONFLICT` dengan `error.details[0].currentVersion`, supaya dua editor tidak saling menimpa.
+- Objek draft boleh belum lengkap. Field dan tipe yang dikirim tetap divalidasi, termasuk referensi media. Field ID gambar boleh dihilangkan atau bernilai `null`. URL gambar lama tetap didukung sebagai fallback.
 - Respons `200`: `{ "draftVersion": 14, "hasUnpublishedChanges": true }`.
 
 **`POST /api/v1/admin/content/:locale/publish`**
@@ -732,9 +733,10 @@ Aturan:
 - `baseVersion` wajib sama dengan `draftVersion`, agar yang dipublikasikan adalah draft yang sedang dilihat editor.
 - Sebelum publish, BE memeriksa semua kunci di tabel 3.2 terisi lengkap untuk locale itu (`ogTitle` dan `ogDescription` boleh `null`). Jika ada yang kosong: `422 INCOMPLETE_CONTENT` dengan daftar path field di `details`.
 - Jika draft sama dengan published: `409 NOTHING_TO_PUBLISH`.
+- Jika request lain memublikasikan draft yang sama terlebih dahulu, respons `409 NOTHING_TO_PUBLISH`. Jika versi draft berubah atau snapshot lain sudah memakai nomor versi itu, respons `409 VERSION_CONFLICT`. Snapshot riwayat yang sudah ada tidak ditimpa.
 - Respons `200`: `{ "publishedVersion": 14, "publishedAt": "2026-11-30T13:05:00Z" }`, lalu BE mengirim revalidate `content.published` (4.3).
 
-**`DELETE /api/v1/admin/content/:locale/draft`** — draft diganti isi versi published; `draftVersion` tetap naik.
+**`DELETE /api/v1/admin/content/:locale/draft`** — draft diganti isi versi published; `draftVersion` tetap naik. Klien dapat mengirim query `baseVersion` agar operasi hanya berlaku untuk draft yang sedang ditampilkan. Tanpa query ini, server memakai versi yang dibaca saat memproses request. Jika draft atau snapshot published berubah sebelum operasi tersimpan, server mengembalikan `409 VERSION_CONFLICT`.
 
 **`GET /api/v1/admin/content/:locale/versions`** — query `limit` (default 20, maksimal 50). Mengembalikan `[{ "version": 11, "publishedAt": "...", "publishedBy": "usr_01" }]`, terbaru dulu.
 
@@ -784,7 +786,7 @@ BE memanggil route handler Next.js `POST {SITE_URL}/api/revalidate` setiap ada p
 | HTTP | `code` | Kapan |
 |---|---|---|
 | 401 | `INVALID_PREVIEW_TOKEN` | Token preview tidak valid atau kedaluwarsa |
-| 409 | `VERSION_CONFLICT` | `baseVersion` tidak sama dengan `draftVersion`; `details.currentVersion` berisi versi terbaru |
+| 409 | `VERSION_CONFLICT` | Versi yang diharapkan tidak cocok dengan status konten saat ini; `error.details[0].currentVersion` berisi versi draft terbaru |
 | 409 | `NOTHING_TO_PUBLISH` | Draft tidak berbeda dari versi published |
 | 422 | `INCOMPLETE_CONTENT` | Ada field wajib kosong saat publish; `details` berisi daftar path field |
 

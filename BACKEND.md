@@ -25,6 +25,8 @@ Implementasi backend dari `api_contract.md` memakai route handler Next.js (`app/
 
 Seed membuat admin pertama dari `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` yang wajib diisi di environment. Tidak ada password default; seed akan gagal jika password kosong, kurang dari 12 karakter, atau masih berupa placeholder. Seed bersifat idempotent dan tidak menimpa konten yang sudah diedit lewat CMS.
 
+Untuk menguji validasi konten dan perubahan draft serentak, jalankan `node scripts/content-regression.mjs`. Skrip membutuhkan PostgreSQL lokal dan izin membuat database. Skrip memakai koneksi `terang_dev` untuk membuat database uji terpisah, lalu menjalankan migrasi dan seed di database uji. Server, media, dan webhook pengujian berjalan secara terisolasi. Database dan direktori uji dihapus setelah pengujian.
+
 ## Menjalankan dengan Docker
 
 ```bash
