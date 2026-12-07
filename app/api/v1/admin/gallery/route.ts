@@ -3,29 +3,30 @@ import { requireRole } from "@/lib/server/auth";
 import { galleryCreateSchema, mediaPublicSelect } from "@/lib/server/collections";
 import { withCollectionMedia } from "@/lib/server/media-references";
 import { prisma } from "@/lib/server/db";
+import { singleQueryParam } from "@/lib/server/query";
 import { triggerRevalidate } from "@/lib/server/revalidate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function optionalBoolean(value: string | null) {
-  if (value === null) return undefined;
+function optionalBoolean(value: string | undefined, field: string) {
+  if (value === undefined) return undefined;
   if (value === "true") return true;
   if (value === "false") return false;
-  validationError("filter", "Filter hanya menerima true atau false.");
+  validationError(field, "Gunakan true atau false.");
 }
 
 export const GET = withApi(async (request: Request) => {
   await requireRole(request, ["admin", "editor"]);
   const url = new URL(request.url);
-  const isPublished = optionalBoolean(url.searchParams.get("isPublished"));
-  const isPlaceholder = optionalBoolean(url.searchParams.get("isPlaceholder"));
+  const isPublished = optionalBoolean(singleQueryParam(url.searchParams, "isPublished"), "isPublished");
+  const isPlaceholder = optionalBoolean(singleQueryParam(url.searchParams, "isPlaceholder"), "isPlaceholder");
   const items = await prisma.galleryItem.findMany({
     where: {
       ...(isPublished === undefined ? {} : { isPublished }),
       ...(isPlaceholder === undefined ? {} : { isPlaceholder }),
     },
-    orderBy: { order: "asc" },
+    orderBy: [{ order: "asc" }, { id: "asc" }],
     include: { media: { select: mediaPublicSelect } },
   });
   return ok(items);

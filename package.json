@@ -12,9 +12,15 @@
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "tsx prisma/seed.ts",
+    "db:seed": "node scripts/run-seed.mjs",
     "db:studio": "prisma studio",
-    "smoke:auth": "node scripts/smoke-auth-hash.cjs"
+    "smoke:auth": "node --experimental-strip-types scripts/smoke-auth-hash.mjs",
+    "test:regression:content": "node scripts/content-regression.mjs",
+    "test:regression:auth": "node scripts/auth-regression.mjs",
+    "test:regression:media": "node scripts/media-regression.mjs",
+    "test:regression": "node scripts/run-regressions.mjs",
+    "test:regression:api": "node scripts/api-consistency-regression.mjs",
+    "test:regression:seed": "node --experimental-strip-types scripts/seed-regression.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export const GET = withApi(async (request: Request) => {
   await requireRole(request, ["admin", "editor"]);
   const items = await prisma.client.findMany({
-    orderBy: { order: "asc" },
+    orderBy: [{ order: "asc" }, { id: "asc" }],
     include: { media: { select: mediaPublicSelect } },
   });
   return ok(items);

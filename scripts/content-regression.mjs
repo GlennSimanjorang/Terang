@@ -77,15 +77,15 @@ async function waitFor(check, description, attempts = 150) {
 }
 
 function requestAt(origin) {
-  return async (path, { method = "GET", body, token } = {}) => {
-    const headers = {};
+  return async (path, { method = "GET", body, token, headers: additionalHeaders } = {}) => {
+    const headers = { ...additionalHeaders };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (token) headers.Authorization = `Bearer ${token}`;
     const response = await fetch(origin + path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(60_000),
     });
-    return { status: response.status, body: await response.json() };
+    return { status: response.status, body: await response.json(), headers: response.headers };
   };
 }
 
@@ -378,7 +378,11 @@ async function regression({ db, request, token, webhookState }) {
   console.log(`PASS ${expectedEvents} signed post-commit webhooks and no webhook for rejected publications`);
 }
 
-export async function runIsolatedRegression(run = regression, { defaultMediaDirectory = false } = {}) {
+export async function runIsolatedRegression(run = regression, {
+  defaultMediaDirectory = false,
+  beforeSeed,
+  afterSeed,
+} = {}) {
   loadEnvConfig(root, true);
   const maintenance = new URL(process.env.DATABASE_URL ?? "");
   assert.equal(maintenance.protocol, "postgresql:");
@@ -467,7 +471,23 @@ export async function runIsolatedRegression(run = regression, { defaultMediaDire
     linked = true;
 
     await checkedProcess("Migration", [require.resolve("prisma/build/index.js"), "migrate", "deploy"], root, env);
-    await checkedProcess("Seed", [require.resolve("tsx/cli"), "prisma/seed.ts"], root, env);
+    const runSeed = async (overrides = {}, expectedFailure = false) => {
+      const preload = join(root, "scripts", "tsx-windows-preload.cjs");
+      const childEnv = { ...env, ...overrides };
+      childEnv.NODE_OPTIONS = [childEnv.NODE_OPTIONS, `--require=${JSON.stringify(preload)}`].filter(Boolean).join(" ");
+      const subprocess = startProcess(["-r", preload, join(root, "scripts", "run-seed.mjs")], root, childEnv);
+      const code = await subprocess.done;
+      if (!expectedFailure && code !== 0) {
+        const reason = subprocess.output().match(/\b(?:E[A-Z]+|P\d{4}|ERR_[A-Z_]+)\b/g)?.slice(-6).join(", ");
+        const systemError = subprocess.output().match(/SystemError \[ERR_SYSTEM_ERROR\]:[^\r\n]*/)?.[0];
+        assert.fail(`Seed exited ${code}${reason ? ` (${reason})` : ""}${systemError ? `: ${systemError}` : ""}`);
+      }
+      if (expectedFailure && code === 0) assert.fail("Seed unexpectedly succeeded without required admin variables.");
+      return { code, output: subprocess.output() };
+    };
+    await beforeSeed?.({ db, env, runSeed });
+    await runSeed();
+    await afterSeed?.({ db, env, runSeed });
     app = startProcess([require.resolve("next/dist/bin/next"), "dev", "--webpack", "--hostname", "127.0.0.1",
       "--port", String(port)], project, env);
 

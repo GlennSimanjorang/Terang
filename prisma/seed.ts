@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { loadEnvConfig } from "@next/env";
 import { hashPassword } from "../lib/server/password";
+import { seedAdminConfiguration, type SeedAdmin } from "../lib/server/seed-config";
 import { contentMediaReferences, lockMediaReferences } from "../lib/server/media-references";
 import {
   DEFAULT_SETTINGS,
@@ -99,43 +100,17 @@ async function seedSettings() {
   console.log("Settings awal siap.");
 }
 
-const REJECTED_ADMIN_PASSWORDS = new Set([
-  "terangadmin2026!",
-  "password",
-  "password123!",
-  "changeme",
-  "change-me",
-  "admin",
-  "admin123456789",
-]);
-
-async function seedAdmin() {
+async function getSeedAdminConfiguration(): Promise<SeedAdmin | null> {
   const activeAdmins = await prisma.user.count({ where: { role: "admin", status: "active" } });
-  if (activeAdmins > 0) {
-    console.log("Admin sudah ada; seed admin dilewati.");
+  return seedAdminConfiguration(process.env, activeAdmins > 0);
+}
+
+async function seedAdmin(configuration: SeedAdmin | null) {
+  if (!configuration) {
+    console.log("Admin aktif sudah ada; seed admin dilewati.");
     return;
   }
-
-  const email = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
-  const password = process.env.SEED_ADMIN_PASSWORD;
-  const name = process.env.SEED_ADMIN_NAME?.trim() || "TERANG Admin";
-
-  if (!email || !email.includes("@")) {
-    throw new Error("SEED_ADMIN_EMAIL wajib diisi dengan email yang valid saat membuat admin pertama.");
-  }
-  if (!password || password.length < 12 || password.length > 128) {
-    throw new Error("SEED_ADMIN_PASSWORD wajib diisi, minimal 12 dan maksimal 128 karakter.");
-  }
-  if (
-    REJECTED_ADMIN_PASSWORDS.has(password.toLowerCase()) ||
-    /change[-_ ]?me|ganti[-_ ]|placeholder|example|default/i.test(password)
-  ) {
-    throw new Error("SEED_ADMIN_PASSWORD masih memakai nilai default/placeholder. Gunakan password acak yang kuat.");
-  }
-  if (password.toLowerCase() === email) {
-    throw new Error("SEED_ADMIN_PASSWORD tidak boleh sama dengan email.");
-  }
-
+  const { email, password, name } = configuration;
   const passwordHash = await hashPassword(password);
   await prisma.user.upsert({
     where: { email },
@@ -157,16 +132,22 @@ async function seedAdmin() {
 }
 
 async function main() {
+  // Validate required first-admin credentials before writing any seed records.
+  const adminConfiguration = await getSeedAdminConfiguration();
   await seedMedia();
   await seedContent();
   await seedCollections();
   await seedSettings();
-  await seedAdmin();
+  await seedAdmin(adminConfiguration);
 }
 
 main()
   .catch((error) => {
-    console.error(error);
+    if (error instanceof Error && /^(SEED_ADMIN_EMAIL|SEED_ADMIN_PASSWORD)/.test(error.message)) {
+      console.error(`[seed] ${error.message}`);
+    } else {
+      console.error("[seed] Seed gagal. Pastikan database dapat diakses, migrasi sudah diterapkan, dan variabel seed wajib valid.");
+    }
     process.exitCode = 1;
   })
   .finally(async () => {

@@ -48,6 +48,8 @@ Dokumen ini menjadi acuan kontrak API untuk pengembangan Backend (BE) dan CMS ag
 
 Semua endpoint publik hanya mengembalikan data yang berstatus published (dan `isApproved: true` untuk klien/testimoni). Dengan token preview yang valid (lihat 4.2), endpoint yang sama mengembalikan draft dan item yang belum published, dengan `meta.preview: true` dan header `Cache-Control: no-store`.
 
+Endpoint settings juga memvalidasi token dan mengirim metadata/header preview, tetapi payload settings tetap memakai sumber tersimpan saat ini karena settings tidak memiliki model draft.
+
 ### 2.1 Ambil Seluruh Konten Halaman (Pengganti `getDictionary`)
 Mengambil seluruh konten terstruktur per bahasa untuk merender halaman utama (`app/[locale]/page.tsx`) dalam satu request. Teks section berasal dari versi published di `PATCH /admin/content/:locale` (setelah `publish`, lihat 4.1); item koleksi berasal dari endpoint admin masing-masing; kontak dan sosial media berasal dari `settings`.
 
@@ -410,6 +412,7 @@ Sumber tunggal untuk kontak di footer dan tombol CTA WhatsApp (menggantikan nila
 
 - **Endpoint:** `GET /api/v1/settings`
 - **Query Params:** `locale` (`id` | `en`)
+- Header opsional `X-Preview-Token`: token preview yang valid membuat respons memakai `meta.preview: true` dan `Cache-Control: no-store`. Karena settings tidak memiliki draft, payload tetap berasal dari settings tersimpan saat ini. Token invalid, kedaluwarsa, atau locale-nya berbeda ditolak dengan `401 INVALID_PREVIEW_TOKEN`.
 - **Response `200 OK`:**
 ```json
 {
@@ -597,12 +600,16 @@ Aturan:
 - Error validasi memakai `VALIDATION_ERROR` dengan `details` per field.
 
 ### 3.6 Manajemen Klien & Testimoni
+- `PATCH /api/v1/admin/clients/reorder` — Ubah urutan logo klien (`orderedIds: string[]`)
 - `POST /api/v1/admin/clients` — Tambah logo klien (`name`, `mediaId`, `alt`, `width`, `order`, dengan flag `isApproved`)
 - `PUT /api/v1/admin/clients/:id` — Update/approve logo klien
 - `DELETE /api/v1/admin/clients/:id` — Hapus logo klien
+- `PATCH /api/v1/admin/testimonials/reorder` — Ubah urutan testimoni (`orderedIds: string[]`)
 - `POST /api/v1/admin/testimonials` — Tambah testimoni
 - `PUT /api/v1/admin/testimonials/:id` — Update/approve testimoni
 - `DELETE /api/v1/admin/testimonials/:id` — Hapus testimoni
+
+Semua endpoint reorder menerima `{ "orderedIds": ["id-1", "id-2"] }` dan dapat dipakai admin/editor. ID duplikat menghasilkan `422 VALIDATION_ERROR`; ID yang tidak dikenal menghasilkan `404 NOT_FOUND`. ID yang dikirim ditempatkan di awal sesuai urutan request; ID lain mempertahankan urutan relatifnya setelah itu. Backend menormalisasi seluruh rank menjadi kelipatan 10 dalam satu transaksi, dengan urutan tie-breaker berdasarkan ID sebelum perubahan.
 
 ### 3.7 Manajemen Media / Aset Gambar
 Untuk mengganti foto placeholder (Hero, Introduction, Capabilities, Projects, Gallery, Clients, Contact CTA).
@@ -652,7 +659,7 @@ Aturan:
 - Perubahan settings langsung berlaku (tanpa draft) dan memicu revalidate (lihat 4.3).
 
 ### 3.9 Manajemen Pengguna (khusus `admin`)
-- `GET /api/v1/admin/users` — List pengguna. Query: `role`, `status`, `page`, `limit`
+- `GET /api/v1/admin/users` — List pengguna. Query: `role` (`admin` | `editor`), `status` (`active` | `invited` | `disabled`), `page` dan `limit` (bilangan bulat positif; default 1 dan 20; `limit` di atas 100 dibatasi menjadi 100). Parameter tunggal berulang atau nilai invalid menghasilkan `422 VALIDATION_ERROR`; hasil kosong memberi `totalPages: 0`. Urutan stabil `createdAt DESC, id ASC`.
 - `POST /api/v1/admin/users` — Tambah pengguna: body `{ "name", "email", "role" }` → `201`, akun berstatus `invited`, BE mengirim email undangan (berlaku 72 jam)
 - `POST /api/v1/admin/users/:id/resend-invite` — Kirim ulang undangan (hanya untuk status `invited`)
 - `PATCH /api/v1/admin/users/:id` — Ubah `name`, `role`, atau `status` (`active` | `disabled`)

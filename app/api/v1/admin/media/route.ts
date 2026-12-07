@@ -8,6 +8,7 @@ import { prisma } from "@/lib/server/db";
 import { readUploadForm, validateImage } from "@/lib/server/media-image";
 import { mediaFolders } from "@/lib/server/media-references";
 import { removeUpload, writeUpload } from "@/lib/server/media-storage";
+import { paginationParams, singleQueryParam } from "@/lib/server/query";
 
 export const runtime = "nodejs";
 
@@ -25,14 +26,13 @@ const listSchema = z.object({
 export const GET = withApi(async (request: Request) => {
   await requireRole(request, ["admin", "editor"]);
   const params = new URL(request.url).searchParams;
-  const { page = 1, limit = 20, folder, search } = validate(listSchema, {
-    page: params.get("page") ?? undefined,
-    limit: params.get("limit") ?? undefined,
-    folder: params.get("folder") ?? undefined,
-    search: params.get("search") ?? undefined,
+  const { page, limit, skip } = paginationParams(params, { defaultPage: 1, defaultLimit: 20, maxLimit: 100 });
+  const rawLimit = singleQueryParam(params, "limit");
+  if (rawLimit !== undefined && Number(rawLimit) > 100) validationError("limit", "Maksimal 100.");
+  const { folder, search } = validate(listSchema, {
+    folder: singleQueryParam(params, "folder") ?? undefined,
+    search: singleQueryParam(params, "search") ?? undefined,
   });
-  const skip = (page - 1) * limit;
-  if (skip > 2_147_483_647) validationError("page", "Nomor halaman terlalu besar.");
 
   const contains = search?.replace(/[\\%_]/g, "\\$&");
   const where = {

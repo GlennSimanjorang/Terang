@@ -87,12 +87,19 @@ Semua endpoint publik menerima header `X-Preview-Token`. Dengan token valid, res
 - Layanan: `GET/POST /api/v1/admin/services`, `GET/PUT/DELETE /api/v1/admin/services/:id`, `PATCH /api/v1/admin/services/reorder`
 - Proyek: `GET/POST /api/v1/admin/projects`, `GET/PUT/DELETE /api/v1/admin/projects/:id`, `PATCH /api/v1/admin/projects/reorder`
 - Galeri: `GET/POST /api/v1/admin/gallery`, `GET/PUT/DELETE /api/v1/admin/gallery/:id`, `PATCH /api/v1/admin/gallery/reorder`
-- Klien: `GET/POST /api/v1/admin/clients`, `GET/PUT/DELETE /api/v1/admin/clients/:id`
-- Testimoni: `GET/POST /api/v1/admin/testimonials`, `GET/PUT/DELETE /api/v1/admin/testimonials/:id`
+- Klien: `GET/POST /api/v1/admin/clients`, `GET/PUT/DELETE /api/v1/admin/clients/:id`, `PATCH /api/v1/admin/clients/reorder`
+- Testimoni: `GET/POST /api/v1/admin/testimonials`, `GET/PUT/DELETE /api/v1/admin/testimonials/:id`, `PATCH /api/v1/admin/testimonials/reorder`
 - Media: `GET/POST /api/v1/admin/media`, `GET/DELETE /api/v1/admin/media/:id`
 - Settings: `GET/PUT /api/v1/admin/settings`
 - Pengguna: `GET/POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/:id`, `POST /api/v1/admin/users/:id/resend-invite`
 - Preview: `POST /api/v1/admin/preview-token`
+
+## Regression checks
+
+- `npm run test:regression:content`, `npm run test:regression:auth`, `npm run test:regression:media`, `npm run test:regression:api`, and `npm run test:regression:seed` run individual isolated suites.
+- `npm run test:regression` runs the suites sequentially and stops on the first failure to limit Windows memory pressure.
+- Every integration suite needs a local PostgreSQL connection in `DATABASE_URL` with permission to create and drop disposable databases. The harness creates isolated databases, app copies, secrets, and media directories, then verifies cleanup. It does not target the configured database by name unless the disposable database itself is created by the harness.
+- `npm run smoke:auth` checks the dummy hash plus legacy bcrypt and versioned long-password verification.
 
 ### Preview & revalidate
 
@@ -108,6 +115,8 @@ Semua endpoint publik menerima header `X-Preview-Token`. Dengan token valid, res
 - `GET /api/v1/projects` tanpa `featured` mengembalikan semua proyek published; `/content` memakai proyek `isFeatured` (fallback ke semua published bila tidak ada yang featured).
 - Undangan dan reset password dikirim lewat `MAIL_WEBHOOK_URL`. Di production, backend menolak mengirim email bila webhook belum diatur; token tidak pernah dicetak ke log production. Di development, tautan email dicetak ke log agar alur bisa diuji.
 - Rate limit login disimpan di memori proses dan dihitung per email (bukan per IP yang bisa dipalsukan lewat header). Untuk deployment multi-instance, ganti dengan Redis/DB.
+- Recovery quota tersimpan di PostgreSQL dan diserialisasi dengan lock akun. Login limit tetap process-local/email-only; untuk production multi-instance tambahkan rate limit bersama berdasarkan akun dan IP yang berasal dari proxy tepercaya yang dikonfigurasi, bukan header forwarding dari client langsung.
+- Pagination users memakai page/limit bilangan bulat positif, stable order `createdAt DESC, id ASC`, dan batas limit 100. Content history membatasi limit 50. Reorder menggunakan lock tabel dan transaksi Serializable; daftar ID yang dikirim dipindah ke prefix, sisanya mempertahankan urutan relatif, lalu semua rank dinormalisasi.
 - Password yang baru ditulis memakai format bcrypt dengan prehash SHA-256 agar seluruh password diperiksa. Hash bcrypt lama masih bisa dibaca dan tetap memiliki batas historis 72 byte sampai password diganti atau direset. Deploy versi yang mendukung kedua format ke seluruh instance sebelum menerima penulisan password baru.
 - Rotasi, logout, dan perubahan kredensial menggunakan lock baris per akun. Riwayat `replacedBySessionId` menghubungkan penerus dalam satu keluarga sesi. Pertahankan riwayat ini selama kredensial terkait masih berlaku.
 - `DELETE /api/v1/admin/media/:id` menolak dengan `409 MEDIA_IN_USE` jika media masih dipakai proyek, galeri, klien, konten statis, atau versi konten. Respons admin hanya memilih field media yang aman; `storagePath` tidak pernah dikirim ke klien.

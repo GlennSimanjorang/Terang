@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
+import { ApiError, validationError } from "@/lib/server/api";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/server/db";
 
 export const mediaPublicSelect = {
@@ -95,6 +96,50 @@ export const galleryUpdateSchema = galleryCreateSchema.partial();
 export const reorderSchema = z.object({
   orderedIds: z.array(z.string().min(1)).min(1, "orderedIds wajib berisi minimal satu id."),
 });
+
+const reorderTables = {
+  services: "Service",
+  projects: "Project",
+  gallery: "GalleryItem",
+  clients: "Client",
+  testimonials: "Testimonial",
+} as const;
+
+export async function reorderCollection(kind: keyof typeof reorderTables, orderedIds: string[]) {
+  if (new Set(orderedIds).size !== orderedIds.length) {
+    validationError("orderedIds", "ID tidak boleh berulang.");
+  }
+  const table = reorderTables[kind];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await prisma.$transaction(async (tx) => {
+        // This table lock also excludes concurrent inserts while the total ordering is rebuilt.
+        await tx.$executeRawUnsafe(`LOCK TABLE "${table}" IN SHARE ROW EXCLUSIVE MODE`);
+        const existing = await tx.$queryRawUnsafe<Array<{ id: string }>>(
+          `SELECT "id" FROM "${table}" ORDER BY "order" ASC, "id" ASC`,
+        );
+        const existingIds = new Set(existing.map(({ id }) => id));
+        const missing = orderedIds.find((id) => !existingIds.has(id));
+        if (missing) throw new ApiError(404, "NOT_FOUND", "Ada ID koleksi yang tidak ditemukan.", [
+          { path: "orderedIds", message: "Periksa kembali ID koleksi." },
+        ]);
+        const requested = new Set(orderedIds);
+        const completeOrder = [...orderedIds, ...existing.map(({ id }) => id).filter((id) => !requested.has(id))];
+        for (const [index, id] of completeOrder.entries()) {
+          await tx.$executeRawUnsafe(`UPDATE "${table}" SET "order" = $1 WHERE "id" = $2`, (index + 1) * 10, id);
+        }
+      }, { isolationLevel: "Serializable" });
+      return;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034" && attempt < 2) continue;
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+        throw new ApiError(409, "CONFLICT", "Urutan koleksi berubah bersamaan. Muat ulang dan coba lagi.");
+      }
+      throw error;
+    }
+  }
+}
 
 export const clientCreateSchema = z.object({
   name: nonEmpty("Nama klien"),

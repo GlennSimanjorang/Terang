@@ -127,16 +127,16 @@ function serviceItem(service: Service, locale: Locale) {
 async function loadCollections(preview: boolean) {
   const publishedOnly = preview ? {} : { isPublished: true };
   const [services, projects, gallery, clients, testimonials] = await Promise.all([
-    prisma.service.findMany({ where: publishedOnly, orderBy: { order: "asc" } }),
-    prisma.project.findMany({ where: publishedOnly, orderBy: { order: "asc" } }),
-    prisma.galleryItem.findMany({ where: publishedOnly, orderBy: { order: "asc" } }),
+    prisma.service.findMany({ where: publishedOnly, orderBy: [{ order: "asc" }, { id: "asc" }] }),
+    prisma.project.findMany({ where: publishedOnly, orderBy: [{ order: "asc" }, { id: "asc" }] }),
+    prisma.galleryItem.findMany({ where: publishedOnly, orderBy: [{ order: "asc" }, { id: "asc" }] }),
     prisma.client.findMany({
       where: { isApproved: true, ...publishedOnly },
-      orderBy: { order: "asc" },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
     }),
     prisma.testimonial.findMany({
       where: { isApproved: true, ...publishedOnly },
-      orderBy: { order: "asc" },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
     }),
   ]);
 
@@ -232,7 +232,7 @@ export async function buildServicesSection(locale: Locale, preview: boolean) {
     getStaticContent(locale, preview),
     prisma.service.findMany({
       where: preview ? {} : { isPublished: true },
-      orderBy: { order: "asc" },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
     }),
   ]);
   const text = (staticContent.content.services as JsonObject | undefined) ?? {};
@@ -254,7 +254,7 @@ export async function buildProjectsSection(
         ...(preview ? {} : { isPublished: true }),
         ...(featured === undefined ? {} : { isFeatured: featured }),
       },
-      orderBy: { order: "asc" },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
     }),
   ]);
   const media = await mediaUrls(projectRows.map((project) => project.mediaId));
@@ -270,7 +270,7 @@ export async function buildGallerySection(locale: Locale, preview: boolean) {
     getStaticContent(locale, preview),
     prisma.galleryItem.findMany({
       where: preview ? {} : { isPublished: true },
-      orderBy: { order: "asc" },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
     }),
   ]);
   const media = await mediaUrls(items.map((item) => item.mediaId));
