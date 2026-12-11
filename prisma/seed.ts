@@ -1,5 +1,8 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { loadEnvConfig } from "@next/env";
+import { stat } from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
 import { hashPassword } from "../lib/server/password";
 import { seedAdminConfiguration, type SeedAdmin } from "../lib/server/seed-config";
 import { contentMediaReferences, lockMediaReferences } from "../lib/server/media-references";
@@ -21,6 +24,8 @@ const locales: Locale[] = ["id", "en"];
 
 async function seedMedia() {
   for (const media of SEED_MEDIA) {
+    const filePath = path.join(process.cwd(), "public", media.url.replace(/^\//, ""));
+    const [fileStats, dimensions] = await Promise.all([stat(filePath), sharp(filePath).metadata()]);
     await prisma.media.upsert({
       where: { id: media.id },
       update: {},
@@ -29,6 +34,10 @@ async function seedMedia() {
         url: media.url,
         mimeType: media.mimeType,
         folder: media.folder,
+        width: dimensions.width ?? 0,
+        height: dimensions.height ?? 0,
+        size: fileStats.size,
+        originalFilename: path.basename(media.url),
       },
     });
   }
@@ -67,6 +76,7 @@ async function seedCollections() {
       update: {},
       create: service,
     });
+    await prisma.service.updateMany({ where: { id: service.id, mediaId: null }, data: { mediaId: service.mediaId } });
   }
 
   for (const project of seedProjects()) {

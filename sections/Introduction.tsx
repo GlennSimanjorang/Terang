@@ -4,10 +4,11 @@ import type { Locale } from "@/types/i18n";
 
 type IntroductionProps = Readonly<{
   locale: Locale;
+  imageUrl?: string | null;
   content: ReturnType<typeof getDictionary>["introduction"];
 }>;
 
-export function Introduction({ locale, content }: IntroductionProps) {
+export function Introduction({ locale, content, imageUrl }: IntroductionProps) {
   return (
     <section
       id="introduction"
@@ -29,7 +30,7 @@ export function Introduction({ locale, content }: IntroductionProps) {
         <p className="introduction__body introduction__body--mobile">
           {content.bodyMobile}
         </p>
-        <IntroductionImage annotation={content.annotation} />
+        <IntroductionImage annotation={content.annotation} imageUrl={imageUrl} />
         <p className="introduction__caption">{content.captionResponsive}</p>
         <p className="introduction__capabilities">{content.capabilities}</p>
         <a className="introduction__cta" href="#about">

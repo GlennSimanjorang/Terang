@@ -1,6 +1,6 @@
 # API Contract — Backend & CMS Website TERANG
 
-> **Status Phase 00.4:** Kontrak di dokumen ini telah dicocokkan dengan route handler, schema, helper, seed, dan regression suite yang ada pada commit `c9f5d2e`. Bagian “Integrasi landing page untuk Phase 01” dan “Limitasi terverifikasi” mencatat batas yang belum diimplementasikan. Jika contoh lama bertentangan dengan tabel perilaku terverifikasi pada §6–§12, gunakan tabel terverifikasi.
+> Kontrak v1 memiliki baseline historis pada commit `c9f5d2e`. Dokumen ini juga mencakup BA-01–03, adaptor landing, serta integrasi browser CMS pada bagian 6.
 
 Dokumen ini menjadi acuan kontrak API untuk pengembangan Backend (BE) dan CMS agar konten website **TERANG** (yang saat ini masih statis di `locales/id.json` dan `locales/en.json`) dapat dikelola secara dinamis.
 
@@ -16,7 +16,7 @@ Dokumen ini menjadi acuan kontrak API untuk pengembangan Backend (BE) dan CMS ag
 
 ### Prinsip Bentuk Data
 
-`GET /api/v1/content` mengembalikan gabungan teks statis, koleksi, settings, dan URL media. Bentuknya dirancang untuk section halaman, tetapi **tidak identik** dengan `getDictionary(locale)` saat ini. Contoh perbedaan yang perlu diadaptasi pada Phase 01: `footer.navigation` di API berupa `{id,label}[]`, sedangkan dictionary lokal berupa `string[]`; media koleksi bernama `imageUrl`/`logoUrl`, sedangkan komponen memakai path lokal atau properti `image`; beberapa kontak dan CTA yang masih hard-coded di komponen belum memakai settings API. Endpoint section publik memakai bentuk DTO section yang sama dengan section terkait di `/content`, tetapi query seperti filter `featured` dapat membuat item set berbeda.
+`GET /api/v1/content` menggabungkan teks locale, koleksi, pengaturan, dan URL media. Adaptor landing memakai sumber DTO server yang sama, memetakan navigasi footer dari `{id,label}[]`, dan meneruskan `imageUrl` serta `logoUrl` ke komponen. Endpoint section memakai bentuk DTO section terkait. Filter seperti `featured` dapat mengubah himpunan item.
 
 ### Format Response Standar
 
@@ -266,10 +266,10 @@ Mengambil seluruh konten terstruktur per bahasa untuk merender halaman utama (`a
 ```
 
 Catatan:
-- `footer.navigation[].id` memetakan ke anchor `#work`, `#services`, `#about`, `#contact`. Integrasi frontend yang ada masih menyusun footer navigation menurut indeks; Phase 01 harus mengubahnya menjadi mapping berbasis `id`.
+- Footer memakai `footer.navigation[].id` untuk tujuan anchor dan `label` untuk teks tautan. Data lama yang kehilangan ID memakai tujuan bawaan sesuai posisi.
 - `contactCtaSection.ctaUrl` dan `footer.contact.whatsappUrl` dibentuk BE dari `settings` (lihat 2.6). Label tombol tetap `hero.contactCta`.
 - `isPlaceholder: true` berarti foto masih sementara; frontend menampilkan `projectGallery.placeholder`.
-- `seo` dirancang untuk dipakai `generateMetadata`; pada implementasi sekarang `app/[locale]/layout.tsx` masih memakai metadata hard-coded. `ogTitle` dan `ogDescription` dapat `null`; adaptor Phase 01 dapat memakai `title` dan `description` sebagai fallback. Canonical dan `hreflang` tetap dibentuk frontend dari locale dan URL situs.
+- `generateMetadata` pada halaman locale membaca `seo` terbit. Judul dan deskripsi halaman menjadi fallback untuk nilai Open Graph yang kosong. Layout locale menyediakan metadata dasar dan alternatif bahasa.
 - Batas yang divalidasi saat simpan: `title` maksimal 60 karakter, `description` dan `ogDescription` maksimal 160 karakter, gambar OG minimal 1200×630 px.
 
 ### 2.2 Daftar Layanan (`Services`)
@@ -410,7 +410,7 @@ Hanya mengembalikan logo dan testimoni dengan `isApproved: true`.
 ```
 
 ### 2.6 Pengaturan Situs & Kontak WhatsApp (`Settings`)
-Backend source of truth untuk kontak footer dan CTA WhatsApp setelah Phase 01 integrasi; saat ini `sections/Footer.tsx` dan `sections/ContactCta.tsx` masih menggunakan nilai hard-coded lokal.
+Kontak footer, tautan sosial dan tujuan CTA WhatsApp memakai pengaturan tersimpan saat DTO tersedia.
 
 - **Endpoint:** `GET /api/v1/settings`
 - **Query Params:** `locale` (`id` | `en`)
@@ -632,13 +632,13 @@ Content-Type: application/json
 ### 3.7 Manajemen Media / Aset Gambar
 Untuk mengganti foto placeholder (Hero, Introduction, Capabilities, Projects, Gallery, Clients, Contact CTA).
 
-- `GET /api/v1/admin/media` — Daftar media untuk admin dan editor. Query opsional: `page` (default 1), `limit` (default 20, maksimal 100), `folder`, dan `search` (1–120 karakter setelah trim). `page` dan `limit` harus bilangan bulat positif. `search` mencari substring literal tanpa membedakan huruf besar/kecil pada ID, URL publik, atau MIME. Urutan `createdAt DESC, id DESC`.
+- `GET /api/v1/admin/media` — Daftar media untuk admin dan editor. Query opsional: `page` (default 1), `limit` (default 20, maksimal 100), `folder`, dan `search` (1–120 karakter setelah trim). `page` dan `limit` harus bilangan bulat positif. `search` mencari substring literal tanpa membedakan huruf besar/kecil pada ID, URL publik, MIME, atau originalFilename. Urutan `createdAt DESC, id DESC`.
 - `GET /api/v1/admin/media/:id` — Detail untuk admin dan editor. ID yang tidak ditemukan menghasilkan `404 NOT_FOUND`.
-- `POST /api/v1/admin/media` — Upload untuk admin dan editor (`multipart/form-data`, field `file`, `folder`) → `201` dengan `id`, `url`, `width`, `height`, `mimeType`.
-  - `folder`: `hero` | `introduction` | `capabilities` | `projects` | `gallery` | `clients` | `contact`
+- `POST /api/v1/admin/media` — Upload untuk admin dan editor (`multipart/form-data`, field `file`, `folder`) → `201` dengan `id`, `url`, `width`, `height`, `mimeType`, dan `originalFilename`.
+  - `folder`: `hero` | `introduction` | `capabilities` | `services` | `projects` | `gallery` | `clients` | `contact`
 - `DELETE /api/v1/admin/media/:id` — Khusus admin. Mengembalikan `200` dengan `data.deleted: true`. Media yang direferensikan oleh koleksi, draft, konten published, atau snapshot riwayat menghasilkan `409 MEDIA_IN_USE` dengan lokasi referensi pada `error.details`. ID yang tidak ditemukan menghasilkan `404 NOT_FOUND`.
 
-DTO daftar dan detail memuat `id`, `url`, `mimeType`, `size` (byte), `width`, `height`, `folder`, dan `createdAt`. Nama asli file tidak tersimpan. Segmen terakhir URL bisa dipakai sebagai nama aset. Respons daftar memuat array pada `data` dan `meta.pagination` berisi `page`, `limit`, `total`, dan `totalPages`. Hasil kosong memakai `data: []` dan `totalPages: 0` jika totalnya nol. Query invalid menghasilkan `422 VALIDATION_ERROR` pada field terkait. Rute memakai autentikasi Bearer dan aturan peran standar.
+DTO daftar dan detail memuat `id`, `url`, `mimeType`, `size` (byte), `width`, `height`, `folder`, `createdAt`, dan `originalFilename`. Nama asli yang sudah dibersihkan dipakai untuk tampilan dan pencarian. Record lama dapat bernilai null dan memakai segmen terakhir URL sebagai nama tampilan. Respons daftar memuat array pada `data` dan `meta.pagination` berisi `page`, `limit`, `total`, dan `totalPages`. Hasil kosong memakai `data: []` dan `totalPages: 0` jika totalnya nol. Query invalid menghasilkan `422 VALIDATION_ERROR` pada field terkait. Rute memakai autentikasi Bearer dan aturan peran standar.
 
 Upload memeriksa format dan mendekode JPEG, PNG, WebP, AVIF, atau GIF. MIME harus sesuai dengan format yang terdeteksi. Ukuran file mengikuti `MEDIA_MAX_BYTES` (default 10 MiB). Batas gambar adalah 8192 piksel per sisi, 256 frame, dan 33.554.432 piksel total. Format tidak sesuai, file rusak, atau batas terlampaui menghasilkan `422 VALIDATION_ERROR`.
 
@@ -828,38 +828,16 @@ Schema receiver: `event` salah satu tiga nilai tabel di bawah; `locales` array n
 
 ---
 
-## 5. Integrasi landing page untuk Phase 01
+## 5. Integrasi landing page
 
-Halaman saat ini **belum mengonsumsi API backend**. `app/[locale]/page.tsx` memanggil `getDictionary(locale)` dari `locales/id.json` atau `locales/en.json`; beberapa section juga memakai path gambar lokal atau data hard-coded. Tabel berikut memetakan sumber aktual ke API target, bukan menyatakan integrasi sudah dibuat.
+Halaman ID dan EN membaca DTO melalui fungsi server yang juga dipakai GET /api/v1/content. Adaptor memetakan teks statis, metadata SEO, media, navigasi footer, koleksi yang terlihat, serta kontak dan tautan sosial. Pembacaan gagal di halaman publik menggunakan dictionary lokal. Daftar koleksi kosong dari database tetap kosong.
 
-| Bagian halaman / aktual | Sumber saat ini | Endpoint dan DTO target | Adaptasi Phase 01 |
-|---|---|---|---|
-| Header, navigasi, tombol CTA, locale switch | `homeLabel`, `headerCta`, `navigation`, `language` dari dictionary | `/content`: `homeLabel`, `headerCta`, `navigation`, `language` | `navigation.items` API berbentuk objek `{id,label}` seperti dictionary; header desktop/mobile dapat memakai data tersebut. Logo tetap aset lokal. Locale switcher tetap mengubah route `/id`/`/en`; endpoint memakai query `locale`. |
-| Hero | `dictionary.hero`; H1 “WE SHAPE THE LIGHT.” hard-coded; gambar di `HeroMedia.tsx` masih `/assets/hero/...` | `/content.hero`: eyebrow/body/CTA/captions/annotations, alt, `imageUrl` hasil resolusi `imageMediaId` | API tidak memiliki field heading H1; bila heading perlu editable, keputusan model/contract diperlukan di fase berikutnya. Ganti sumber gambar pada `HeroMedia`; pertahankan varian desktop/tablet/mobile atau sepakati strategi satu URL responsif. API juga menyertakan `imageUrl` legacy fallback atau `null`. |
-| Introduction | `dictionary.introduction`; gambar di `IntroductionImage.tsx` hard-coded dengan `alt=""` | `/content.introduction`: teks dan `imageUrl` | DTO dan static content schema tidak menyediakan `imageAlt` untuk Introduction. Adaptor mengganti URL; jangan mengharapkan alt dari API. Komponen saat ini memperlakukan gambar sebagai dekoratif. |
-| Services | `dictionary.services`; empat gambar di `ServicesCards.tsx` ditentukan berdasarkan index | `/content.services` atau `/services`: teks section dan `items[]` dari koleksi | API item berisi `id`, `order`, `title`, `descriptionDesktop`, `descriptionCompact`, `capabilities`; tidak ada URL gambar layanan. Jangan mengasumsikan server menyediakan gambar kartu. Detail modal memakai `capabilities`. |
-| Project gallery / carousel | `data/projectGallery.ts`, gambar placeholder lokal | `/content.projectGallery` atau `/gallery`: item `imageUrl`, `alt`, `title`, `description` (dapat `null`), `objectPosition`, `order`, `isPlaceholder` | Adapter: `imageUrl → image`, `isPlaceholder → placeholder`, `description: null → undefined`; teruskan `objectPosition`. Placeholder API dan lokal harus dipilih satu sumbernya. |
-| Clients & trust | Teks dari dictionary; logo demo merek pihak ketiga di `ClientsTrust.tsx`; komponen saat ini tidak merender testimonial API | `/content.clientsTrust` atau `/clients-trust`: logo dan testimoni yang published serta approved | Ganti demo marks dengan logo dari API hanya setelah persetujuan; implement rendering testimonial bila diinginkan. API menyaring `isApproved` dan, di public mode, `isPublished`; token preview tetap tidak menampilkan item yang belum approved. |
-| Selected projects | Copy dictionary; gambar dan layout empat kartu hard-coded pada `SelectedProjects.tsx` | `/content.selectedProjects.items` berisi proyek featured; jika tidak ada featured, fallback ke semua proyek published. `/projects` mengembalikan proyek published, filter `featured=true|false` | API item memiliki `imageUrl`, `imageAlt`, title/category/annotation dan slug. Komponen saat ini memakai gambar lokal berdasarkan index; buat adapter dan jangan bergantung pada urutan untuk identitas proyek. Endpoint `/projects?featured=true` tidak menerapkan fallback featured yang dipakai `/content`. |
-| Capabilities | Copy dictionary; `Capabilities.tsx` memakai gambar lokal | `/content.capabilities`: `stages` berisi `title` dan `description`, `imageAlt`, `imageUrl` | `stages` tidak memiliki field `order`. Urutan array pada dictionary/static content adalah urutan render; komponen menomori berdasarkan indeks. Jangan mengirim atau mengharapkan `stages[].order`. |
-| Why TERANG | `dictionary.whyTerang` | `/content.whyTerang` | Struktur kolom dan teks berasal dari static content; tidak ada endpoint terpisah. |
-| Contact CTA | Copy dictionary, gambar dan URL WhatsApp hard-coded | `/content.contactCtaSection` dan `/settings` | Gunakan `ctaUrl` yang sudah dibentuk backend untuk locale; label tombol tetap `hero.contactCta`. Gambar `imageUrl` tersedia pada content API tetapi komponen sekarang memakai aset lokal. |
-| Footer | Teks dictionary, kontak dan Instagram hard-coded di `Footer.tsx` | `/content.footer` + `/settings` | `footer.navigation` API adalah `{id,label}[]`; lokal saat ini `string[]`. Gunakan `id` sebagai anchor, bukan indeks array. `footer.contact` dari API berisi email, phone, whatsappUrl; socialLinks berasal dari settings. |
-| SEO / Open Graph | Metadata hard-coded di `app/[locale]/layout.tsx` | `/content.seo`: title, description, optional ogTitle/ogDescription, `ogImageUrl`, `ogImageAlt` | Integrasikan ke `generateMetadata`; fallback og title/description ke title/description jika null. Canonical dan `hreflang` tetap tanggung jawab routing/frontend. |
-
-### Persyaratan adaptor, fallback, dan cache
-
-- Bentuk DTO API **tidak identik** dengan tipe `getDictionary`; implementasikan tipe/adaptor dan validasi kontrak di frontend sebelum mengganti sumber lokal.
-- Gunakan fallback lokal hanya saat request gagal (network/timeout, non-2xx, atau envelope/DTO tidak valid); catat kegagalan secara aman dan jangan menyamarkannya sebagai respons backend yang sukses. Koleksi kosong dengan respons valid adalah hasil sah: render keadaan kosong, jangan menggantinya dengan demo content.
-- Jangan memakai fallback lokal untuk memulihkan logo klien pihak ketiga yang tidak approved. Demo marks di `ClientsTrust.tsx` adalah aset ilustratif lokal, bukan data klien; jangan bawa ke fallback konten CMS.
-- `imageUrl: null` atau referensi media yang sengaja dihapus bukan kegagalan request. Perlakukan sebagai tidak ada gambar dan jangan menampilkan gambar lama dari fallback; hormati flag placeholder bila tersedia. Fallback gambar hanya boleh dipakai untuk kegagalan API yang terdeteksi, bukan nilai null yang valid.
-- Untuk preview, kegagalan, token tidak valid/kedaluwarsa, locale mismatch, atau respons tanpa `meta.preview: true` harus menghentikan tampilan preview dan menampilkan error/keluar dari preview. Jangan diam-diam menampilkan published content atau data lokal seolah preview draft berhasil.
-- Untuk respons API valid selain preview, hindari render field `null` sebagai string.
-- Media statis dan koleksi menggunakan public URL dari API. Pastikan domain `MEDIA_BASE_URL` diizinkan konfigurasi image loader Next.js bila memakai `next/image`; saat ini banyak gambar masih import/path lokal.
-- Gunakan tag cache per endpoint sesuai §4.3, tetapi landing page saat ini belum memakai tag fetch backend dan belum menerima cache webhook backend.
-- Metadata dan gambar OG harus diuji per locale; `generateMetadata` sekarang tetap hard-coded.
-- Jangan seed demo-logo merek pihak ketiga sebagai hubungan klien. Koleksi klien CMS hanya menampilkan record approved dan published.
-- Shared settings (email, telepon, WhatsApp, sosial) tidak memiliki draft atau histori publikasi; perubahan langsung berlaku setelah PUT.
+- Dua baris judul Hero dapat diedit per locale melalui headingLine1 dan headingLine2. Masing-masing menerima maksimal 16 code point, tanpa karakter kontrol atau pemisah baris. Nilai lama memakai “WE SHAPE” dan “THE LIGHT.” tanpa menulis ulang snapshot.
+- Layanan menyimpan mediaId nullable. Endpoint services dan content mengembalikan imageUrl nullable. Kartu dan dialog detail memakai fallback aset lokal untuk layanan tanpa gambar.
+- Folder services mendukung gambar layanan. Media yang dipakai layanan dilindungi dari penghapusan dengan 409 MEDIA_IN_USE.
+- Tampilan CMS di /cms memakai BFF /api/cms. Login dan penerimaan undangan mengembalikan data pengguna serta cookie sesi HttpOnly. BFF memverifikasi sesi database dan menerbitkan Bearer internal per request. Mutasi browser diperiksa terhadap origin aplikasi.
+- POST /api/cms/preview menerima locale dan memasang cookie preview sementara. Halaman locale dengan cmsPreview=1 memeriksa sesi CMS, token, dan locale sebelum membaca draf. Pembacaan publik biasa menggunakan versi terbit. Jalur Draft Mode lama tetap tersedia untuk integrasi yang memakai preview token.
+- Publikasi locale, perubahan visibilitas koleksi, dan perubahan pengaturan terambil pada pembacaan berikutnya. Rendering dinamis memakai cache React per request.
 
 ## 6. Inventaris endpoint terverifikasi
 
@@ -915,7 +893,7 @@ Semua endpoint `/api/v1` memakai envelope aplikasi. Route auxiliary `/api/previe
 | `POST /api/revalidate` | Shared-secret webhook | Raw JSON + `X-Signature` | 200 `{revalidated:true,now}`; invalid signature 401, invalid body 400, invalid timestamp 401. |
 | `GET /uploads/:folder/:filename` | Public managed asset | Managed generated upload path only | Image bytes with stored MIME, length, `nosniff`, revalidation cache headers; missing/unregistered files 404. Rewritten internally to `/api/media-file/...`. |
 
-Tidak ada endpoint inquiry, media original-filename, list/detail draft version body, atau role-aware static content DTO tambahan selain yang tercantum.
+Tidak ada endpoint inquiry, list/detail draft version body, atau role-aware static content DTO tambahan selain yang tercantum.
 
 ## 7. Envelope, error, dan status HTTP
 
@@ -978,7 +956,7 @@ Route handler yang tidak mengekspor method yang diminta memakai respons framewor
 - Password baru 12–128 karakter dan tidak boleh sama dengan email pada perubahan/reset/accept invite. Hash baru memakai bcrypt atas prehash SHA-256 ber-domain; hash bcrypt legacy tetap dapat diverifikasi dan tetap memiliki batas historis 72 byte sampai password diganti.
 - Login limiter saat ini lima kegagalan per email normalisasi lowercase/trim dalam window 15 menit; request berikutnya menerima 429 dan `Retry-After`. Limiter process-local, bukan per IP, bukan distributed.
 
-Frontend CMS harus merancang penyimpanan credential dengan threat model yang sesuai. Jangan mencatat token ke log, analytics, error report, URL, atau storage sinkron yang dapat dibaca skrip sebagai default. Jangan menyimpan refresh token jangka panjang di `localStorage`. Backend saat ini mengembalikan refresh token dalam JSON dan belum menyediakan cookie refresh HttpOnly/BFF; pilihan cookie/BFF memerlukan desain frontend dan keputusan arsitektur tersendiri. Jangan menyebutnya fitur backend yang sudah ada.
+API autentikasi v1 mengembalikan pasangan token untuk klien Bearer. Browser CMS mengakses BFF same-origin dengan cookie sesi HttpOnly. BFF memeriksa sesi dan membuat Bearer internal untuk setiap permintaan. Kredensial browser tidak dicatat atau disimpan dalam localStorage.
 
 ## 9. Static content: field, ownership, dan lifecycle
 
@@ -988,7 +966,7 @@ Frontend CMS harus merancang penyimpanan credential dengan threat model yang ses
 |---|---|---|
 | `homeLabel`, `headerCta` | string | Wajib nonempty untuk publish. |
 | `seo` | `title`, `description`, `ogTitle`, `ogDescription`, `ogImageMediaId`, `ogImageUrl`, `ogImageAlt` | `ogTitle`, `ogDescription`, media ID/URL boleh null/absent; title max 60; description dan ogDescription max 160; jika dimensi OG tersedia dan positif, minimum 1200×630. Respons expose `ogImageUrl`, bukan ID sebagai image URL. |
-| `hero` | `eyebrow`, `bodyDesktop`, `bodyResponsive`, `workCta`, `contactCta`, `scrollCue`, `imageAlt`, `mediaLabel`, `annotationDesktop`, `annotationTablet`, `annotationMobile`, `captionDesktop`, `captionResponsive`, `imageMediaId`, `imageUrl` | String; media ID/URL boleh null/absent. |
+| `hero` | `eyebrow`, `bodyDesktop`, `bodyResponsive`, `workCta`, `contactCta`, `scrollCue`, `imageAlt`, `mediaLabel`, `annotationDesktop`, `annotationTablet`, `annotationMobile`, `captionDesktop`, `captionResponsive`, `imageMediaId`, `imageUrl` | String; media ID/URL boleh null/absent. Heading accepts optional headingLine1 and headingLine2, maximum 16 code points each, single line. |
 | `introduction` | `label`, `headingFirst`, `headingSecond`, `bodyDesktop`, `bodyTablet`, `bodyMobile`, `capabilities`, `cta`, `annotation`, `captionResponsive`, `imageMediaId`, `imageUrl` | String; media ID/URL boleh null/absent. |
 | `services` | `label`, `heading`, `bodyDesktop`, `bodyCompact`, `explore`, `detail.openDetails`, `detail.whatWeDo`, `detail.close` | `items` dikelola collection API dan ditolak. |
 | `selectedProjects` | `eyebrow`, `heading`, `viewAll` | `items` dikelola projects. |
@@ -1013,7 +991,7 @@ Semua create mengembalikan 201; GET/PUT/delete/reorder mengembalikan 200. Update
 
 | Resource | Create fields dan validasi | Public DTO / visible rules |
 |---|---|---|
-| Service | `translations.id/en` masing-masing `title`, `descriptionDesktop`, `descriptionCompact` nonempty dan `capabilities` minimal satu string nonempty; optional `order`, `isPublished` | `id,order,title,descriptionDesktop,descriptionCompact,capabilities`; localized; published only. Tidak ada media field. |
+| Service | `translations.id/en` masing-masing `title`, `descriptionDesktop`, `descriptionCompact` nonempty dan `capabilities` minimal satu string nonempty; optional `order`, `isPublished` | `id,order,title,descriptionDesktop,descriptionCompact,capabilities`; localized; published only; nullable imageUrl. Create/update accepts nullable mediaId, omission on update retains the reference. |
 | Project | optional slug lowercase alphanumeric/hyphen (jika absent dibuat dari judul id dengan suffix unik); `mediaId` optional/nullable; `translations.id/en` berisi nonempty `title,category,imageAlt`, `annotation` default empty, `description` optional/null; `isFeatured`,`isPublished`,`order` | `id,slug,order,title,category,annotation,imageUrl,imageAlt,isFeatured`; localized; published only. `/content` memakai featured projects jika ada, fallback semua published bila tidak ada yang featured. |
 | Gallery item | `mediaId` nonempty wajib; `translations.id/en` nonempty `title,alt`, `description` optional/null; `objectPosition` optional CSS grammar default `50% 50%`; `isPlaceholder`, `isPublished`,`order` | `id,order,imageUrl,alt,title,description|null,objectPosition,isPlaceholder`; localized; published only. |
 | Client | `name,mediaId,alt` nonempty; `width` positive int default 120; `order`; `isApproved` default false; `isPublished` default true | `id,name,logoUrl,alt,width,order`; shared/nonlocalized; public hanya approved + published. |
@@ -1023,7 +1001,7 @@ Admin list/detail collection DTO memakai record model; Gallery/Client menyertaka
 
 Ordering note: admin client/testimonial lists dan combined `GET /content` sort by `order ASC, id ASC`. Standalone `GET /clients-trust` sorts by `order ASC` only, so duplicate order values have no documented stable tie-break there. Reorder normalizes all ranks, but create/update can set equal ranks; use reorder to establish a normalized order.
 
-Hanya Project menerima `mediaId: null` untuk membersihkan referensi. Gallery dan Client membutuhkan media saat create; pada update media boleh tidak dikirim untuk mempertahankan referensi, tetapi `null` bukan nilai yang diterima oleh schema saat ini.
+Service dan Project menerima `mediaId: null` untuk membersihkan referensi. Gallery dan Client membutuhkan media saat create; pada update media boleh tidak dikirim untuk mempertahankan referensi, tetapi `null` bukan nilai yang diterima oleh schema saat ini.
 
 Settings PUT harus mengirim object lengkap:
 
@@ -1033,7 +1011,7 @@ Settings PUT harus mengirim object lengkap:
 
 `whatsappNumber` 8–15 digit; phone nonempty; email valid; platform salah satu instagram/linkedin/youtube/tiktok/facebook/x; social URL HTTPS; dua localized CTA text nonempty. Settings shared kecuali prefilled text locale. PUT admin-only, immediate, no draft/history.
 
-User create `{name,email,role}` membuat status invited dan mengirim email. Jika pengiriman gagal setelah record dibuat, request dapat berakhir 500 sementara record invited tetap ada; periksa list/resend sebelum mengulang create. User PATCH subset `{name?,role?,status?}`; status hanya `active|disabled`; minimal satu field. Self role/status change ditolak. Invite belum diterima tidak dapat dipaksa active lewat PATCH. Minimal satu active admin dijaga dalam concurrent update. Tidak ada DELETE user.
+User create `{name,email,role}` membuat akun `invited` dan mengembalikan `201` dengan data pengguna. Resend mengganti token akun `invited` dan mengembalikan `200` dengan `{user,inviteExpiresAt}`. Kedua respons menyertakan `meta.delivery`: `{status:"accepted"}` saat Resend mengembalikan ID email yang valid, atau `{status:"failed",reason}` jika pengajuan gagal. Kode `reason`: `resend_config`, `sender_config`, `site_url_config`, `connection`, `authentication`, `sender_unverified`, `testing_recipient`, `rate_limit`, `quota`, `unavailable`, dan `rejected`. Akun tetap `invited` dan dapat menggunakan resend setelah masalah diperbaiki. Status penerimaan di kotak masuk diperiksa terpisah. User PATCH subset `{name?,role?,status?}`; status hanya `active|disabled`; minimal satu field. Self role/status change ditolak. Invite belum diterima tidak dapat dipaksa active lewat PATCH. Minimal satu active admin dijaga dalam concurrent update. Tidak ada DELETE user.
 
 ## 11. Reorder, publication side effects, dan visibility
 
@@ -1048,16 +1026,16 @@ Revalidation tags: content publish → `content` and one locale; service → `co
 | Endpoint | Default | Maximum behavior | Ordering / other query |
 |---|---:|---|---|
 | `GET /admin/users` | page 1, limit 20 | limit >100 clamps to 100 | `role`, `status`; each single-valued; `createdAt DESC,id ASC`. |
-| `GET /admin/media` | page 1, limit 20 | limit >100 rejected 422 | folder enum; search trimmed 1–120 chars across ID, public URL, MIME case-insensitive literal substring; `createdAt DESC,id DESC`. |
+| `GET /admin/media` | page 1, limit 20 | limit >100 rejected 422 | folder enum; search trimmed 1–120 chars across ID, public URL, MIME and original filename case-insensitive literal substring; `createdAt DESC,id DESC`. |
 | `GET /admin/content/:locale/versions` | limit 20 | >50 clamps to 50 | `publishedAt DESC,version DESC`; positive integer, repeated parameter rejected. |
 
 Page/limit parse as positive safe integers; repeated query keys rejected. Users/media offset must be safe and at most 2,147,483,647 or page validation fails. Empty pages return `data:[]`, `totalPages:0` when total is zero. This endpoint-specific clamp/reject difference is intentional current behavior, not a uniform shared contract.
 
-Upload: `POST /api/v1/admin/media`, `multipart/form-data` fields `file` and `folder`. Missing/non-file `file` or invalid folder returns 422; wrong content type/malformed multipart returns 400 `INVALID_JSON`. Supported folders: `hero`, `introduction`, `capabilities`, `projects`, `gallery`, `clients`, `contact`. Formats: JPEG, PNG, WebP, AVIF, GIF. Actual format is decoded and must match declared MIME. `MEDIA_MAX_BYTES` default 10 MiB; max side 8192 px; max 256 frames; max total frame pixels 33,554,432. Decoder reads pixels; corrupt/unsupported input is 422. Extension/MIME are derived from detected bytes; generated filename UUID. Upload response fields `id,url,width,height,mimeType`; list/detail DTO fields `id,url,mimeType,size,width,height,folder,createdAt`. Original filename is not stored. No `storagePath` in API DTO.
+Upload: `POST /api/v1/admin/media`, `multipart/form-data` fields `file` and `folder`. Missing/non-file `file` or invalid folder returns 422; wrong content type/malformed multipart returns 400 `INVALID_JSON`. Supported folders: `hero`, `introduction`, `capabilities`, `services`, `projects`, `gallery`, `clients`, `contact`. Formats: JPEG, PNG, WebP, AVIF, GIF. Actual format is decoded and must match declared MIME. `MEDIA_MAX_BYTES` default 10 MiB; max side 8192 px; max 256 frames; max total frame pixels 33,554,432. Decoder reads pixels; corrupt/unsupported input is 422. Extension/MIME are derived from detected bytes; generated filename UUID. Upload response fields `id,url,width,height,mimeType,originalFilename`; list/detail DTO fields `id,url,mimeType,size,width,height,folder,createdAt,originalFilename`. Original filenames are sanitized for display and limited to 255 code points. Legacy rows can return null. No `storagePath` in API DTO.
 
 SVG tidak termasuk format upload managed; gunakan salah satu format raster yang didukung untuk logo baru. File SVG di `public/assets/demo-logos/` adalah aset frontend lokal/bundled untuk ilustrasi saat ini, bukan record media CMS dan tidak menjadi contoh format upload. Contoh `logoUrl` di atas menunjukkan bentuk URL DTO; ekstensi PNG tidak menambah field atau menjanjikan URL eksternal tertentu.
 
-Delete requires admin. Project, gallery, client, draft/published/history JSON IDs and managed legacy `/uploads/...` URL references protect media; referenced delete is `409 MEDIA_IN_USE` with `details[].path`. Reference writers and deletion coordinate through database locks; direct SQL may bypass JSON protections. URL `/uploads/:folder/:uuid.ext` is rewritten to a record-gated file handler. Storage deletion follows DB commit and is retried; DB+filesystem are not atomic, crash/orphan reconciliation can require operations. Keep `MEDIA_DIR` on persistent storage in deployed environments; do not place it on an ephemeral container filesystem. Configure `MEDIA_BASE_URL` only to a trusted public origin/prefix.
+Delete requires admin. Service, project, gallery, client, draft/published/history JSON IDs and managed legacy `/uploads/...` URL references protect media; referenced delete is `409 MEDIA_IN_USE` with `details[].path`. Reference writers and deletion coordinate through database locks; direct SQL may bypass JSON protections. URL `/uploads/:folder/:uuid.ext` is rewritten to a record-gated file handler. Storage deletion follows DB commit and is retried; DB+filesystem are not atomic, crash/orphan reconciliation can require operations. Keep `MEDIA_DIR` on persistent storage in deployed environments; do not place it on an ephemeral container filesystem. Configure `MEDIA_BASE_URL` only to a trusted public origin/prefix.
 
 ## 13. Known limitations and follow-up
 
@@ -1067,7 +1045,7 @@ Delete requires admin. Project, gallery, client, draft/published/history JSON ID
 | Trusted proxy/IP rate limiting | Not implemented; do not trust forwarded headers from arbitrary clients. | High production hardening; configure known proxy chain first. |
 | Legacy bcrypt >72-byte behavior | Existing bcrypt hashes remain verifiable with historical truncation until password replacement; new hashes prehash full password. | Medium, user migration/password reset plan. |
 | Multi-instance verification | DB-backed row/table locks are implemented; deployment-level multi-process load test not done. | High before horizontal scale. |
-| Production mail | `MAIL_WEBHOOK_URL` provider and delivery/retry behavior are not acceptance-tested against provider. | High before invite/reset production use. |
+| Production mail | Direct Resend submission is covered by isolated tests with mocked provider responses. Live inbox verification requires a configured sender and an approved recipient. | Verify before production invitation and password recovery use. |
 | Docker/Linux seed | Windows runner verified; Linux/container behavior not verified in acceptance. | Medium before choosing that deployment path. |
 | Media storage persistence | Local managed directory; deployment requires persistent shared volume/object storage strategy. | High production prerequisite. |
 | Filesystem crash recovery | File cleanup is post-commit/retry-based; crash can leave orphan files; reconcile only generated managed names after stopping writes. | Medium operational runbook/monitoring. |
@@ -1075,13 +1053,12 @@ Delete requires admin. Project, gallery, client, draft/published/history JSON ID
 | External cache | Backend webhook cannot prove external CDN purge; cache behavior depends on consumer and provider. | High before CDN-backed launch. |
 | Unsupported method envelope | Framework 405 may be empty with no Content-Type. | Low; intentional framework behavior; clients should branch on status. |
 | Pagination maximums differ | Users clamp; media rejects; history clamps. | Low/product compatibility; preserve per endpoint until versioned contract change. |
-| Original media filename | Not persisted or returned. | Low/product decision if CMS needs it; do not expect such field today. |
 | Client/trust tie ordering | Admin lists and combined `/content` sort `order ASC,id ASC`; standalone `/clients-trust` sorts by `order ASC` only, so equal ranks have no stable tie-break there. Reorder normalizes ranks. | Low consistency gap; consider aligning query ordering in a later approved implementation phase. |
 | Direct LAST_ADMIN error branch | Invariant race verified; explicit error branch not directly reached through supported valid API state due self-change/role protections. | Low additional targeted coverage if safe fixture approach is identified. |
 | Reorder cross-operation races | Reorder-vs-reorder tested; create/delete/update race matrix incomplete. | Medium additional concurrency coverage. |
 | Combined upload-to-restore workflow | Individual upload, reference, preview, publish, restore and history pieces tested, not one full combined journey. | Medium CMS E2E suite. |
 | Phase 00.2 case-level matrix | Only aggregate baseline and F1–F12 plus two tooling findings recoverable. | Low archival gap; do not invent old case outcomes. |
-| Landing API integration/preview | Page still uses local dictionary/assets; backend preview only serves API drafts. | Phase 01 implementation prerequisite. |
+| Landing cache and deployment | Landing reads the shared server DTO dynamically. | Validate deployed CDN and mail behavior. |
 
 Contract discrepancy classifications: outdated exact-dictionary claim and old “revalidate route needs creation” wording are documentation-outdated; unsupported methods and endpoint-specific limits are framework/current behavior; missing production controls above are known limitations. No backend source change is authorized in Phase 00.4.
 
@@ -1089,9 +1066,4 @@ Contract discrepancy classifications: outdated exact-dictionary claim and old �
 
 The following are pending product decisions only, not approved implementation requirements or existing API fields. Confirm product scope before changing a model or contract:
 
-- Should the Hero H1 (“WE SHAPE THE LIGHT.”) be editable per locale? It is currently a component literal and is absent from the static content schema.
-- Should service cards have CMS-managed images? The current service collection and public DTO do not contain a media reference; the landing page uses four local images by index.
 - Should the company brand logo/wordmark be CMS-managed? Header currently imports local brand assets and the API has no brand-logo field.
-- Does the media picker need original filenames or editable alt-text metadata beyond alt text attached to content/collection records? The Media model does not persist the upload’s original filename.
-- What credential storage design will the CMS use? Backend returns access and refresh tokens in JSON and does not set refresh cookies; choosing BFF/HttpOnly cookie storage affects frontend architecture and deployment.
-- Should testimonials be rendered on the landing page? Backend public DTO supplies approved testimonials, while the current `ClientsTrust` component only renders illustrative demo logos.

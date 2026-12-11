@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { ApiError } from "@/lib/server/api";
 import { prisma } from "@/lib/server/db";
 
-export const mediaFolders = ["hero", "introduction", "capabilities", "projects", "gallery", "clients", "contact"] as const;
+export const mediaFolders = ["hero", "introduction", "capabilities", "services", "projects", "gallery", "clients", "contact"] as const;
 const managedName = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:jpg|png|webp|avif|gif)$/;
 
 export function managedUploadPath(url: string) {

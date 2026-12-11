@@ -5,7 +5,7 @@ const defaultMaxBytes = 10 * 1024 * 1024;
 const maxSide = 8192;
 const maxPixels = 32 * 1024 * 1024;
 const maxFrames = 256;
-const formats = {
+export const mediaUploadFormats = {
   jpeg: { mimeType: "image/jpeg", extension: "jpg" },
   png: { mimeType: "image/png", extension: "png" },
   webp: { mimeType: "image/webp", extension: "webp" },
@@ -13,7 +13,7 @@ const formats = {
   gif: { mimeType: "image/gif", extension: "gif" },
 } as const;
 
-function maxUploadBytes() {
+export function maxUploadBytes() {
   const configured = Number(process.env.MEDIA_MAX_BYTES ?? defaultMaxBytes);
   return Number.isSafeInteger(configured) && configured > 0 ? configured : defaultMaxBytes;
 }
@@ -59,7 +59,7 @@ export async function validateImage(file: File) {
     const input = sharp(buffer, { animated: true, failOn: "warning", limitInputPixels: maxPixels });
     const { format, compression, width, height, pageHeight, pages = 1 } = await input.metadata();
     const detected = format === "heif" && compression === "av1" ? "avif" : format;
-    const info = detected && Object.hasOwn(formats, detected) ? formats[detected as keyof typeof formats] : undefined;
+    const info = detected && Object.hasOwn(mediaUploadFormats, detected) ? mediaUploadFormats[detected as keyof typeof mediaUploadFormats] : undefined;
     if (!info) validationError("file", "Gunakan JPEG, PNG, WebP, AVIF, atau GIF.");
     if (info.mimeType !== file.type) validationError("file", "Tipe file tidak sesuai dengan isi gambar.");
     const frameHeight = pageHeight ?? height;

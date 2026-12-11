@@ -12,6 +12,7 @@ export const mediaPublicSelect = {
   folder: true,
   size: true,
   createdAt: true,
+  originalFilename: true,
 } satisfies Prisma.MediaSelect;
 
 const nonEmpty = (label: string) => z.string().trim().min(1, `${label} wajib diisi.`);
@@ -29,6 +30,7 @@ export const serviceTranslationsSchema = z.object({
 });
 
 export const serviceCreateSchema = z.object({
+  mediaId: z.string().trim().min(1).nullish(),
   order: z.number().int().nonnegative().optional(),
   isPublished: z.boolean().optional(),
   translations: serviceTranslationsSchema,

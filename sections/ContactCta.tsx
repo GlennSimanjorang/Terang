@@ -8,11 +8,13 @@ type ContactCtaProps = Readonly<{
   locale: Locale;
   content: ReturnType<typeof getDictionary>["contactCtaSection"];
   buttonLabel: string;
+  imageUrl?: string | null;
+  ctaUrl?: string;
 }>;
 
 const contactImage = "/assets/contact/contact-cta.png";
 
-export function ContactCta({ locale, content, buttonLabel }: ContactCtaProps) {
+export function ContactCta({ locale, content, buttonLabel, imageUrl, ctaUrl }: ContactCtaProps) {
   return (
     <section
       id="contact"
@@ -20,14 +22,15 @@ export function ContactCta({ locale, content, buttonLabel }: ContactCtaProps) {
       aria-labelledby="contact-cta-heading"
     >
       <div className="contact-cta__media">
-        <Image
+        {imageUrl !== null && <Image
           className="contact-cta__image"
-          src={contactImage}
+          src={imageUrl ?? contactImage}
+          unoptimized={Boolean(imageUrl && !imageUrl.startsWith("/assets/"))}
           alt=""
           fill
           priority
           sizes="(max-width: 850px) calc(100vw - 40px), 100vw"
-        />
+        />}
         <div className="contact-cta__overlay" aria-hidden="true" />
         <HandwrittenArrow className="contact-cta__arrow" />
         <HandwrittenAnnotation className="contact-cta__annotation">
@@ -44,7 +47,7 @@ export function ContactCta({ locale, content, buttonLabel }: ContactCtaProps) {
           <span>{content.headingLine2}</span>
         </h2>
         <p className="contact-cta__support">{content.description}</p>
-        <a className="contact-cta__button" href="https://wa.me/6281318635758?text=Halo%20Terang%2C%20saya%20ingin%20mendiskusikan%20acara." target="_blank" rel="noopener noreferrer">
+        <a className="contact-cta__button" href={ctaUrl ?? "https://wa.me/6281318635758?text=Halo%20Terang%2C%20saya%20ingin%20mendiskusikan%20acara."} target="_blank" rel="noopener noreferrer">
           {buttonLabel}
         </a>
       </div>

@@ -88,6 +88,7 @@ export function LogoMarquee({
               <Image
                 className="clients-trust__logo-image"
                 src={logo.src}
+                unoptimized={!logo.src.startsWith("/assets/")}
                 alt={copyIndex === 0 ? (logo.alt ?? logo.name) : ""}
                 fill
                 sizes={logo.width ? `${logo.width}px` : "180px"}

@@ -7,6 +7,7 @@ import React, { useRef } from "react";
 
 type HeroMediaProps = Readonly<{
   imageAlt: string;
+  imageUrl?: string | null;
   annotationDesktop: string;
   annotationTablet: string;
   annotationMobile: string;
@@ -14,6 +15,7 @@ type HeroMediaProps = Readonly<{
 
 export function HeroMedia({
   imageAlt,
+  imageUrl,
   annotationDesktop,
   annotationTablet,
   annotationMobile,
@@ -64,17 +66,18 @@ export function HeroMedia({
         onPointerCancel={handlePointerEnd}
       >
         <motion.div className="hero__image-zoom-content" style={{ scale: zoom }}>
-          <picture>
-            <source
+          {imageUrl !== null && <picture>
+            {(!imageUrl || imageUrl === "/assets/hero/terang-hero-placeholder-desktop.webp") && <><source
               media="(max-width: 480px)"
               srcSet="/assets/hero/terang-hero-placeholder-mobile.webp"
             />
             <source
               media="(max-width: 900px)"
               srcSet="/assets/hero/terang-hero-placeholder-tablet.webp"
-            />
+            /></>}
             <Image
-              src="/assets/hero/terang-hero-placeholder-desktop.webp"
+              src={imageUrl ?? "/assets/hero/terang-hero-placeholder-desktop.webp"}
+              unoptimized={Boolean(imageUrl && !imageUrl.startsWith("/assets/"))}
               alt={imageAlt}
               width={1280}
               height={1024}
@@ -83,7 +86,7 @@ export function HeroMedia({
               loading="eager"
               fetchPriority="high"
             />
-          </picture>
+          </picture>}
         </motion.div>
       </div>
 

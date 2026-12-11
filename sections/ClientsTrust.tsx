@@ -1,10 +1,11 @@
-import { LogoMarquee } from "@/components/ui/LogoMarquee";
+import { LogoMarquee, type MarqueeLogo } from "@/components/ui/LogoMarquee";
 import type { getDictionary } from "@/lib/i18n";
 import type { Locale } from "@/types/i18n";
 
 type ClientsTrustProps = Readonly<{
   locale: Locale;
   content: ReturnType<typeof getDictionary>["clientsTrust"];
+  logos?: MarqueeLogo[];
 }>;
 
 // These are illustrative demo marks only. They do not imply a client or partner relationship.
@@ -23,8 +24,9 @@ const demoLogos = [
   { name: "Coca-Cola", src: "/assets/demo-logos/coca-cola.svg", alt: "Coca-Cola logo", width: 120 },
 ] as const;
 
-export function ClientsTrust({ locale, content }: ClientsTrustProps) {
-  const alternateLogos = [...demoLogos.slice(6), ...demoLogos.slice(0, 6)];
+export function ClientsTrust({ locale, content, logos = [...demoLogos] }: ClientsTrustProps) {
+  const pivot = Math.ceil(logos.length / 2);
+  const alternateLogos = [...logos.slice(pivot), ...logos.slice(0, pivot)];
 
   return (
     <section
@@ -42,7 +44,7 @@ export function ClientsTrust({ locale, content }: ClientsTrustProps) {
 
       <div className="clients-trust__logos" aria-label={content.logosLabel}>
         <LogoMarquee
-          logos={demoLogos}
+          logos={logos}
           direction="left"
           duration="35s"
           ariaLabel={`${content.logosLabel} moving left`}

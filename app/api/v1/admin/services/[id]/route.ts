@@ -2,6 +2,7 @@ import { asJson, notFound, ok, parseJson, validate, withApi } from "@/lib/server
 import { requireRole } from "@/lib/server/auth";
 import { serviceUpdateSchema } from "@/lib/server/collections";
 import { prisma } from "@/lib/server/db";
+import { withCollectionMedia } from "@/lib/server/media-references";
 import { triggerRevalidate } from "@/lib/server/revalidate";
 
 export const runtime = "nodejs";
@@ -23,14 +24,15 @@ export const PUT = withApi<Context>(async (request, context) => {
   const existing = await prisma.service.findUnique({ where: { id }, select: { id: true } });
   if (!existing) notFound("Layanan tidak ditemukan.");
 
-  const service = await prisma.service.update({
+  const service = await withCollectionMedia(body.mediaId, db => db.service.update({
     where: { id },
     data: {
       ...(body.order === undefined ? {} : { order: body.order }),
+      ...(body.mediaId === undefined ? {} : { mediaId: body.mediaId }),
       ...(body.isPublished === undefined ? {} : { isPublished: body.isPublished }),
       ...(body.translations === undefined ? {} : { translations: asJson(body.translations) }),
     },
-  });
+  }));
   triggerRevalidate("collection.changed", ["content", "services"], ["id", "en"]);
   return ok(service);
 });

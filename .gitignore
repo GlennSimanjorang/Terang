@@ -8,3 +8,6 @@ public/uploads/
 
 # Local visual QA captures and recordings
 qa-screenshots/
+
+# Local database backups
+/backups/

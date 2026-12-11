@@ -1,11 +1,15 @@
 ﻿import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { ApiError } from "@/lib/server/api";
-import { defaultStaticContent, type StaticContentKey } from "@/lib/server/defaults";
+import { defaultStaticContent, withHeroHeading, type StaticContentKey } from "@/lib/server/defaults";
 import { contentMediaReferences, lockMediaReferences } from "@/lib/server/media-references";
 import type { Locale } from "@/types/i18n";
 
 const text = z.string().optional();
+const headingLine = z.string().trim().min(1).refine(value =>
+  Array.from(value).length <= 16 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(value),
+  "Gunakan satu baris dengan maksimal 16 karakter.",
+).optional();
 
 function textFields<Key extends string>(...keys: Key[]) {
   return Object.fromEntries(keys.map((key) => [key, text])) as Record<Key, typeof text>;
@@ -34,6 +38,8 @@ const contentSchema = z.strictObject({
     ogImageAlt: text,
   }),
   hero: z.strictObject({
+    headingLine1: headingLine,
+    headingLine2: headingLine,
     ...textFields(
       "eyebrow", "bodyDesktop", "bodyResponsive", "workCta", "contactCta", "scrollCue",
       "imageAlt", "mediaLabel", "annotationDesktop", "annotationTablet", "annotationMobile",
@@ -125,7 +131,7 @@ function collectMissing(value: unknown, template: unknown, path: string, missing
 }
 
 export function validateContentForPublish(locale: Locale, draft: unknown) {
-  const content = validateContentPatch(draft);
+  const content = validateContentPatch(withHeroHeading(draft));
   const missing: string[] = [];
   collectMissing(content, defaultStaticContent(locale), "", missing);
 

@@ -2,9 +2,14 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  logging: { incomingRequests: { ignore: [/^\/(?:cms\/)?(?:accept-invite|reset-password)(?:[/?]|$)/, /^\/api\/preview(?:[/?]|$)/] } },
   images: { qualities: [75, 80, 82, 85, 88] },
   async redirects() {
-    return [{ source: "/", destination: "/id", permanent: false }];
+    return [
+      { source: "/", destination: "/id", permanent: false },
+      { source: "/reset-password", destination: "/cms/reset-password", permanent: false },
+      { source: "/accept-invite", destination: "/cms/accept-invite", permanent: false },
+    ];
   },
   async rewrites() {
     return {

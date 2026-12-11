@@ -14,7 +14,13 @@ const serviceImages = [
   "/assets/services/service-stage-audiovisual.png",
 ] as const;
 
-type ServicesContent = ReturnType<typeof getDictionary>["services"];
+type Service = ReturnType<typeof getDictionary>["services"]["items"][number] & { imageUrl?: string | null };
+type ServicesContent = Omit<ReturnType<typeof getDictionary>["services"], "items"> & { items: Service[] };
+function serviceImage(service: Service, index: number) {
+  return service.imageUrl && /^(?:https?:\/\/|\/(?!\/))/.test(service.imageUrl)
+    ? service.imageUrl
+    : serviceImages[index % serviceImages.length];
+}
 
 type ServicesCardsProps = Readonly<{ content: ServicesContent; locale: Locale }>;
 
@@ -56,7 +62,7 @@ export function ServicesCards({ content, locale }: ServicesCardsProps) {
               layoutId={shareImage ? `service-image-${index}` : undefined}
               transition={{ layout: reduceMotion ? { duration: 0 } : { duration: 0.4, ease: [0.22, 1, 0.36, 1] } }}
             >
-              <Image src={serviceImages[index]} alt="" fill sizes="640px" quality={85} loading="lazy" />
+              <Image src={serviceImage(item, index)} unoptimized={serviceImage(item, index) !== serviceImages[index % serviceImages.length]} alt="" fill sizes="640px" quality={85} loading="lazy" />
             </motion.div>
             <button
               className="services__card-trigger"
@@ -82,7 +88,7 @@ export function ServicesCards({ content, locale }: ServicesCardsProps) {
             key={selectedIndex}
             locale={locale}
             service={selected}
-            image={serviceImages[selectedIndex]}
+            image={serviceImage(selected, selectedIndex)}
             imageLayoutId={shareImage ? `service-image-${selectedIndex}` : undefined}
             number={String(selectedIndex + 1).padStart(2, "0")}
             sectionLabel={content.label}

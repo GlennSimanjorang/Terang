@@ -3,7 +3,7 @@ import type { Prisma, StaticContent } from "@prisma/client";
 import { z } from "zod";
 import { ApiError } from "@/lib/server/api";
 import { prisma } from "@/lib/server/db";
-import { defaultStaticContent } from "@/lib/server/defaults";
+import { defaultStaticContent, withHeroHeading } from "@/lib/server/defaults";
 import { contentMediaReferences, lockMediaReferences, mediaTransaction } from "@/lib/server/media-references";
 import type { Locale } from "@/types/i18n";
 
@@ -46,7 +46,7 @@ export const draftVersionRequestSchema = z.object({
 });
 
 export function hasUnpublishedChanges(row: StaticContent) {
-  return !isDeepStrictEqual(row.draft, row.published);
+  return !isDeepStrictEqual(withHeroHeading(row.draft), withHeroHeading(row.published));
 }
 
 export function versionConflict(currentVersion: number): never {

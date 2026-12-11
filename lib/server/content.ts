@@ -6,7 +6,7 @@ import type {
   Testimonial,
 } from "@prisma/client";
 import { prisma } from "@/lib/server/db";
-import { defaultStaticContent } from "@/lib/server/defaults";
+import { defaultStaticContent, withHeroHeading } from "@/lib/server/defaults";
 import { buildWhatsappCta, getSettings, buildPublicSettings } from "@/lib/server/settings";
 import type { Locale } from "@/types/i18n";
 
@@ -29,7 +29,7 @@ export async function getStaticContent(locale: Locale, preview: boolean) {
     return { content: fallback, row: null };
   }
   return {
-    content: structuredClone((preview ? row.draft : row.published) as JsonObject),
+    content: withHeroHeading(structuredClone(preview ? row.draft : row.published)),
     row,
   };
 }
@@ -110,11 +110,12 @@ function testimonialItem(testimonial: Testimonial) {
   };
 }
 
-function serviceItem(service: Service, locale: Locale) {
+function serviceItem(service: Service, locale: Locale, media: Map<string, string>) {
   const translation = translationOf(service.translations, locale);
   return {
     id: service.id,
     order: service.order,
+    imageUrl: service.mediaId ? media.get(service.mediaId) ?? null : null,
     title: String(translation.title ?? ""),
     descriptionDesktop: String(translation.descriptionDesktop ?? ""),
     descriptionCompact: String(translation.descriptionCompact ?? ""),
@@ -158,6 +159,7 @@ export async function buildContent(locale: Locale, preview: boolean) {
     (content.capabilities as JsonObject | undefined)?.imageMediaId as string | undefined,
     (content.contactCtaSection as JsonObject | undefined)?.imageMediaId as string | undefined,
     ...collections.projects.map((project) => project.mediaId),
+    ...collections.services.map((service) => service.mediaId),
     ...collections.gallery.map((item) => item.mediaId),
     ...collections.clients.map((client) => client.mediaId),
   ]);
@@ -186,7 +188,7 @@ export async function buildContent(locale: Locale, preview: boolean) {
     ),
     services: {
       ...(isObject(content.services) ? content.services : {}),
-      items: collections.services.map((service) => serviceItem(service, locale)),
+      items: collections.services.map((service) => serviceItem(service, locale, media)),
     },
     selectedProjects: {
       ...(isObject(content.selectedProjects) ? content.selectedProjects : {}),
@@ -236,9 +238,10 @@ export async function buildServicesSection(locale: Locale, preview: boolean) {
     }),
   ]);
   const text = (staticContent.content.services as JsonObject | undefined) ?? {};
+  const media = await mediaUrls(services.map(service => service.mediaId));
   return {
     ...text,
-    items: services.map((service) => serviceItem(service, locale)),
+    items: services.map((service) => serviceItem(service, locale, media)),
   };
 }
 

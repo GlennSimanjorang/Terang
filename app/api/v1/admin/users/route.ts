@@ -68,7 +68,6 @@ export const POST = withApi(async (request: Request) => {
       ...invite.data,
     },
   });
-  await sendInvite(user, invite.token);
-
-  return ok(publicUser(user), {}, 201);
+  const delivery = await sendInvite(user, invite.token);
+  return ok(publicUser(user), { delivery }, 201);
 });

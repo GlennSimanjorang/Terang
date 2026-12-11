@@ -85,7 +85,7 @@ export function constantTimeEqual(first: string, second: string) {
   return timingSafeEqual(a, b);
 }
 
-async function signAccessToken(user: User, sessionId: string) {
+export async function signAccessToken(user: User, sessionId: string) {
   return new SignJWT({
     sub: user.id,
     role: user.role,
@@ -96,6 +96,29 @@ async function signAccessToken(user: User, sessionId: string) {
     .setIssuedAt()
     .setExpirationTime(`${ACCESS_TOKEN_TTL_SECONDS}s`)
     .sign(getSecret());
+}
+
+export async function signCmsSession(context: AuthContext) {
+  return new SignJWT({ sid: context.sessionId })
+    .setSubject(context.user.id)
+    .setAudience("terang-cms")
+    .setProtectedHeader({ alg: "HS256" })
+    .setExpirationTime("7d")
+    .sign(getSecret());
+}
+
+export async function readCmsSession(token: string): Promise<AuthContext> {
+  const { payload } = await jwtVerify(token, getSecret(), {
+    algorithms: ["HS256"],
+    audience: "terang-cms",
+    requiredClaims: ["exp", "sub"],
+  }).catch(() => {
+    throw new ApiError(401, "UNAUTHORIZED", "Sesi tidak valid.");
+  });
+  if (typeof payload.sub !== "string" || typeof payload.sid !== "string") {
+    throw new ApiError(401, "UNAUTHORIZED", "Sesi tidak valid.");
+  }
+  return requireActiveSession(payload.sub, payload.sid);
 }
 
 async function decodeToken(token: string) {

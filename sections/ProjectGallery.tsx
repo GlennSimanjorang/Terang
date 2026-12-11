@@ -1,4 +1,4 @@
-import { getProjectGalleryItems } from "@/data/projectGallery";
+import { getProjectGalleryItems, type GalleryItem } from "@/data/projectGallery";
 import type { getDictionary } from "@/lib/i18n";
 import type { Locale } from "@/types/i18n";
 import { ProjectCarousel } from "./ProjectCarousel";
@@ -7,10 +7,10 @@ import "./project-gallery.css";
 type ProjectGalleryProps = Readonly<{
   locale: Locale;
   content: ReturnType<typeof getDictionary>["projectGallery"];
+  items?: GalleryItem[];
 }>;
 
-export function ProjectGallery({ locale, content }: ProjectGalleryProps) {
-  const items = getProjectGalleryItems(locale);
+export function ProjectGallery({ locale, content, items = getProjectGalleryItems(locale) }: ProjectGalleryProps) {
   if (!items.length) return null;
 
   return (

@@ -6,6 +6,7 @@ import {
   assertDraftVersion, contentStatus, draftVersionRequestSchema, ensureContentRow, hasUnpublishedChanges, writeDraft,
 } from "@/lib/server/content-store";
 import { mediaTransaction } from "@/lib/server/media-references";
+import { withHeroHeading } from "@/lib/server/defaults";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,8 +23,8 @@ export const GET = withApi<Context>(async (request, context) => {
   const row = await ensureContentRow(locale);
 
   return ok({
-    draft: row.draft,
-    published: row.published,
+    draft: withHeroHeading(row.draft),
+    published: withHeroHeading(row.published),
     status: contentStatus(row),
   }, { locale });
 });

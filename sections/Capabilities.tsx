@@ -6,12 +6,13 @@ import type { Locale } from "@/types/i18n";
 
 type CapabilitiesProps = Readonly<{
   locale: Locale;
+  imageUrl?: string | null;
   content: ReturnType<typeof getDictionary>["capabilities"];
 }>;
 
 const capabilitiesImage = "/assets/capabilities/capabilities-production.png";
 
-export function Capabilities({ locale, content }: CapabilitiesProps) {
+export function Capabilities({ locale, content, imageUrl }: CapabilitiesProps) {
   return (
     <section
       id="capabilities"
@@ -30,14 +31,15 @@ export function Capabilities({ locale, content }: CapabilitiesProps) {
           </div>
 
           <figure className="capabilities__media">
-            <Image
+            {imageUrl !== null && <Image
               className="capabilities__image"
-              src={capabilitiesImage}
+              src={imageUrl ?? capabilitiesImage}
+              unoptimized={Boolean(imageUrl && !imageUrl.startsWith("/assets/"))}
               alt={content.imageAlt}
               fill
               sizes="(max-width: 850px) min(100vw - 48px, 520px), (max-width: 1100px) 42vw, 520px"
               quality={88}
-            />
+            />}
             <HandwrittenAnnotation className="capabilities__annotation">
               {content.annotation}
             </HandwrittenAnnotation>

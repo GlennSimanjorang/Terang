@@ -149,6 +149,7 @@ export function ServicesDetailModal({
             >
               <Image
                 src={image}
+                unoptimized={!image.startsWith("/assets/")}
                 alt=""
                 fill
                 sizes={imageLayoutId ? "640px" : "(max-width: 900px) 100vw, 560px"}

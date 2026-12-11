@@ -24,6 +24,13 @@ export const STATIC_CONTENT_KEYS = [
 export type StaticContentKey = (typeof STATIC_CONTENT_KEYS)[number];
 
 const dictionaries = { id, en } as const;
+export const defaultHeroHeading = { headingLine1: "WE SHAPE", headingLine2: "THE LIGHT." };
+
+export function withHeroHeading(content: unknown) {
+  const object = content as Record<string, unknown>;
+  if (!object?.hero || typeof object.hero !== "object" || Array.isArray(object.hero)) return object;
+  return { ...object, hero: { ...defaultHeroHeading, ...object.hero } };
+}
 
 const seoByLocale = {
   id: {
@@ -76,6 +83,7 @@ export function defaultStaticContent(locale: Locale) {
     seo: seoByLocale[locale],
     hero: {
       ...dictionary.hero,
+      ...defaultHeroHeading,
       imageMediaId: imageByLocale[locale].hero,
     },
     introduction: {
@@ -161,6 +169,10 @@ export type SeedMedia = {
 };
 
 export const SEED_MEDIA: SeedMedia[] = [
+  { id: "med_svc_01", url: "/assets/services/service-concept-creative-direction.png", mimeType: "image/png", folder: "services" },
+  { id: "med_svc_02", url: "/assets/services/service-event-management.png", mimeType: "image/png", folder: "services" },
+  { id: "med_svc_03", url: "/assets/services/service-technical-production.png", mimeType: "image/png", folder: "services" },
+  { id: "med_svc_04", url: "/assets/services/service-stage-audiovisual.png", mimeType: "image/png", folder: "services" },
   {
     id: "med_hero",
     url: "/assets/hero/terang-hero-placeholder-desktop.webp",
@@ -250,6 +262,7 @@ export function seedServices() {
     return {
       id: `svc_${String(index + 1).padStart(2, "0")}`,
       order: (index + 1) * 10,
+      mediaId: `med_svc_${String(index + 1).padStart(2, "0")}`,
       isPublished: true,
       translations: {
         id: {

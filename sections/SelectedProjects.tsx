@@ -5,6 +5,7 @@ import type { Locale } from "@/types/i18n";
 type SelectedProjectsProps = Readonly<{
   locale: Locale;
   content: ReturnType<typeof getDictionary>["selectedProjects"];
+  images?: (string | undefined)[];
 }>;
 
 const projects = [
@@ -14,7 +15,7 @@ const projects = [
   { id: "technical-production", image: "/assets/projects/selected-project-technical-production.png", className: "selected-projects__item--production" },
 ] as const;
 
-export function SelectedProjects({ locale, content }: SelectedProjectsProps) {
+export function SelectedProjects({ locale, content, images }: SelectedProjectsProps) {
   const renderProject = (index: number) => {
     const project = projects[index];
     const item = content.items[index];
@@ -23,16 +24,17 @@ export function SelectedProjects({ locale, content }: SelectedProjectsProps) {
     return (
       <article className={`selected-projects__item ${project.className}`} key={project.id}>
         <div className="selected-projects__media">
-          <Image
+          {(!images || images[index]) && <Image
             className="selected-projects__image"
-            src={project.image}
+            src={images?.[index] ?? project.image}
+            unoptimized={Boolean(images?.[index] && !images[index].startsWith("/assets/"))}
             alt={item.imageAlt}
             fill
             sizes={index === 0
               ? "(max-width: 680px) calc(100vw - 40px), (max-width: 1100px) 58vw, 760px"
               : "(max-width: 680px) calc(100vw - 40px), (max-width: 1100px) 36vw, 400px"}
             quality={88}
-          />
+          />}
           {index < 3 && (
             <span className={`selected-projects__annotation selected-projects__annotation--${project.id}`} aria-hidden="true">
               {item.annotation}

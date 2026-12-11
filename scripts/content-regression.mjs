@@ -1,6 +1,6 @@
 ﻿import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { cp, mkdtemp, realpath, rm, symlink, unlink } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -380,6 +380,7 @@ async function regression({ db, request, token, webhookState }) {
 
 export async function runIsolatedRegression(run = regression, {
   defaultMediaDirectory = false,
+  useAppSiteUrl = false,
   beforeSeed,
   afterSeed,
 } = {}) {
@@ -408,7 +409,7 @@ export async function runIsolatedRegression(run = regression, {
     const [target] = await db.$queryRaw`SELECT current_database() AS name`;
     assert.equal(target.name, database);
 
-    const webhookState = { events: [], rejected: [], rejectNext: false };
+    const webhookState = { events: [], rejected: [], rejectNext: false, mailFailure: null };
     const mail = [];
     const revalidateSecret = randomBytes(48).toString("hex");
     webhook = createServer(async (request, response) => {
@@ -416,9 +417,27 @@ export async function runIsolatedRegression(run = regression, {
         const chunks = [];
         for await (const chunk of request) chunks.push(chunk);
         const raw = Buffer.concat(chunks);
-        if (request.url === "/test-mail") {
-          mail.push(JSON.parse(raw));
-          response.writeHead(204).end();
+        if (request.url === "/emails" && request.method === "POST") {
+          if (request.headers.authorization !== "Bearer re_isolated_test_key") {
+            response.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ name: "invalid_api_key", statusCode: 401, message: "Invalid fixture key" }));
+            return;
+          }
+          const failure = webhookState.mailFailure;
+          webhookState.mailFailure = null;
+          if (failure === "disconnect") { request.socket.destroy(); return; }
+          if (failure === "missing-id") {
+            response.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+            return;
+          }
+          if (failure) {
+            const { statusCode, name, message } = failure;
+            response.writeHead(statusCode, { "Content-Type": "application/json" }).end(JSON.stringify({ statusCode, name, message }));
+            return;
+          }
+          const message = JSON.parse(raw);
+          // Capture existing fixtures without requiring callers to know the SDK's recipient encoding.
+          mail.push({ ...message, to: Array.isArray(message.to) ? message.to[0] : message.to });
+          response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ id: randomUUID() }));
           return;
         }
         const signature = `sha256=${createHmac("sha256", revalidateSecret).update(raw).digest("hex")}`;
@@ -452,9 +471,10 @@ export async function runIsolatedRegression(run = regression, {
     const env = {
       ...process.env, DATABASE_URL: isolated.href,
       AUTH_SECRET: randomBytes(48).toString("hex"),
-      REVALIDATE_SECRET: revalidateSecret, SITE_URL: `http://127.0.0.1:${hookPort}`,
+      REVALIDATE_SECRET: revalidateSecret, SITE_URL: useAppSiteUrl ? origin : `http://127.0.0.1:${hookPort}`,
       MEDIA_DIR: defaultMediaDirectory ? "" : uploadRoot, MEDIA_BASE_URL: "",
-      MAIL_WEBHOOK_URL: `http://127.0.0.1:${hookPort}/test-mail`,
+      RESEND_API_KEY: "re_isolated_test_key", MAIL_FROM: "TERANG <fixture@example.invalid>",
+      RESEND_BASE_URL: `http://127.0.0.1:${hookPort}`, RESEND_DEBUG: "false",
       SEED_ADMIN_EMAIL: "content-test@example.invalid", SEED_ADMIN_PASSWORD: randomBytes(24).toString("hex"),
       SEED_ADMIN_NAME: "Content regression admin", NEXT_TELEMETRY_DISABLED: "1",
     };

@@ -1,4 +1,5 @@
 ﻿import { randomUUID } from "node:crypto";
+import { win32 } from "node:path";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { ok, validate, validationError, withApi } from "@/lib/server/api";
@@ -41,6 +42,7 @@ export const GET = withApi(async (request: Request) => {
       { id: { contains, mode: "insensitive" as const } },
       { url: { contains, mode: "insensitive" as const } },
       { mimeType: { contains, mode: "insensitive" as const } },
+      { originalFilename: { contains, mode: "insensitive" as const } },
     ] } : {}),
   };
   const [items, total] = await prisma.$transaction([
@@ -66,12 +68,14 @@ export const POST = withApi(async (request: Request) => {
   const pathname = `/uploads/${folder.data}/${randomUUID()}.${extension}`;
   const url = (process.env.MEDIA_BASE_URL ?? "").replace(/\/$/, "") + pathname;
   const storagePath = await writeUpload(pathname, buffer);
+  const displayName = win32.basename(file.name).replace(/\p{C}/gu, "").trim();
+  const originalFilename = Array.from(displayName).slice(0, 255).join("") || null;
 
   let media;
   try {
     media = await prisma.media.create({
-      data: { url, storagePath, width, height, mimeType, folder: folder.data, size: file.size },
-      select: { id: true, url: true, width: true, height: true, mimeType: true },
+      data: { url, storagePath, originalFilename, width, height, mimeType, folder: folder.data, size: file.size },
+      select: { id: true, url: true, originalFilename: true, width: true, height: true, mimeType: true },
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && rejectedInsertCodes.has(error.code)) {

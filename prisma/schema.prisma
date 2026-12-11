@@ -102,13 +102,17 @@ model ContentVersion {
 
 model Service {
   id           String   @id @default(cuid())
+  mediaId      String?
   order        Int      @default(0)
   isPublished  Boolean  @default(true)
   translations Json
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  media Media? @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+
   @@index([order])
+  @@index([mediaId])
 }
 
 model Project {
@@ -179,6 +183,7 @@ model Media {
   id          String   @id @default(cuid())
   url         String
   storagePath String?
+  originalFilename String?
   width       Int      @default(0)
   height      Int      @default(0)
   mimeType    String
@@ -187,6 +192,7 @@ model Media {
   createdAt   DateTime @default(now())
 
   projects    Project[]
+  services    Service[]
   gallery     GalleryItem[]
   clients     Client[]
 

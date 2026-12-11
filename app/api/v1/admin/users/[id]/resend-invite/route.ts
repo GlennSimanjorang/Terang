@@ -22,10 +22,10 @@ export const POST = withApi<Context>(async (request, context) => {
     throw new ApiError(409, "CONFLICT", "Undangan hanya dapat dikirim ulang untuk akun berstatus invited.");
   }
 
-  await sendInvite(user, invite.token);
+  const delivery = await sendInvite(user, invite.token, true);
 
   return ok({
     user: publicUser(user),
     inviteExpiresAt: invite.data.inviteExpiresAt.toISOString(),
-  });
+  }, { delivery });
 });

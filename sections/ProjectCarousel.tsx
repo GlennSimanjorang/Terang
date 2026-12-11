@@ -135,6 +135,7 @@ export function ProjectCarousel({ items, labels }: {
                 <span className="project-gallery__photo">
                   <Image
                     src={item.image}
+                    unoptimized={!item.image.startsWith("/assets/")}
                     alt={item.alt}
                     fill
                     draggable={false}
@@ -195,7 +196,7 @@ export function ProjectCarousel({ items, labels }: {
           </button>
           {preview && (
             <div className="project-gallery__preview-photo">
-              <Image src={preview.image} alt={preview.alt} fill sizes="(max-width: 600px) 90vw, 640px" />
+              <Image src={preview.image} unoptimized={!preview.image.startsWith("/assets/")} alt={preview.alt} fill sizes="(max-width: 600px) 90vw, 640px" />
             </div>
           )}
           <figcaption>

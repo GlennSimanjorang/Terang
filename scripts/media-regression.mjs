@@ -9,7 +9,7 @@ import { runIsolatedRegression } from "./content-regression.mjs";
 const api = "/api/v1/admin";
 const content = api + "/content/id";
 const iterations = 10;
-const fields = ["createdAt", "folder", "height", "id", "mimeType", "size", "url", "width"];
+const fields = ["createdAt", "folder", "height", "id", "mimeType", "originalFilename", "size", "url", "width"];
 const safeDto = (value) => assert.deepEqual(Object.keys(value).sort(), fields);
 
 function expected(response, status, code) {
@@ -164,8 +164,11 @@ async function mediaRegression({ db, request, origin, uploadRoot, token, mail },
   for (const format of ["jpeg", "png", "webp", "avif", "gif"]) {
     const bytes = await image(format);
     const mime = format === "jpeg" ? "image/jpeg" : "image/" + format;
-    const asset = expected(await upload(bytes, mime), 201);
+    const submitted = format === "webp" ? "cahaya-\u202e光.webp" : "../../fixture.svg";
+    const asset = expected(await upload(bytes, mime, "gallery", submitted), 201);
     const stored = await row(asset.id);
+    assert.equal(asset.originalFilename, format === "webp" ? "cahaya-光.webp" : "fixture.svg");
+    assert.equal(stored.originalFilename, asset.originalFilename);
     assert.equal(stored.mimeType, mime);
     assert.equal(stored.width, 24);
     assert.equal(stored.height, 16);
