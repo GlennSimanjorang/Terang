@@ -8,7 +8,7 @@ import {
   withApi,
 } from "@/lib/server/api";
 import {
-  invalidatePasswordResets, lockUsers, publicUser, requireActiveSession, requireRole, revokeAllSessions,
+  invalidatePasswordResets, lockUsers, publicUser, requireActiveAdmin, requireRole, revokeAllSessions,
 } from "@/lib/server/auth";
 import { prisma } from "@/lib/server/db";
 
@@ -39,17 +39,14 @@ export const PATCH = withApi<Context>(async (request, context) => {
     // both rows keeps that administrator active until this transaction commits.
     await lockUsers(db, actor.id, id);
 
-    const activeActor = await requireActiveSession(actor.id, sessionId, db);
-    if (activeActor.user.role !== "admin") {
-      throw new ApiError(403, "FORBIDDEN", "Peran Anda tidak punya izin untuk aksi ini.");
-    }
+    await requireActiveAdmin(actor.id, sessionId, db);
 
     const target = await db.user.findUnique({ where: { id } });
     if (!target) notFound("Pengguna tidak ditemukan.");
 
     if (body.status === "active" && target.status !== "active" &&
       (target.status === "invited" || target.inviteTokenHash || !target.passwordHash)) {
-      throw new ApiError(409, "CONFLICT", "Pengguna harus menerima undangan untuk mengaktifkan akun.");
+      throw new ApiError(409, "CONFLICT", "Akun lama tanpa kredensial aktif tidak dapat diaktifkan dari pengaturan ini.");
     }
 
     const nextRole = body.role ?? target.role;

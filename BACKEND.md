@@ -11,7 +11,7 @@ Backend menggunakan Next.js Route Handlers, TypeScript, Prisma, dan PostgreSQL. 
 | `app/api/revalidate/route.ts` | HMAC webhook penerima invalidasi cache. |
 | `app/api/media-file/[...path]/route.ts`, rewrite `/uploads/**` di `next.config.ts` | Serving file managed setelah memverifikasi baris media aktif. |
 | `lib/server/api.ts` | Envelope, `ApiError`, parsing JSON, locale dan validation helpers. |
-| `lib/server/auth.ts`, `password.ts`, `invites.ts`, `mail.ts` | JWT, sessions, token lifecycle, role checks, password formats, and direct Resend submission. |
+| `lib/server/auth.ts`, `password.ts`, `password-policy.ts`, `mail.ts` | JWT, sessions, token lifecycle, role checks, password formats, and direct Resend submission. |
 | `lib/server/content.ts`, `content-admin.ts`, `content-store.ts`, `defaults.ts` | Public DTO assembly, strict content validation, publication/version lifecycle, seeded defaults. |
 | `lib/server/collections.ts` | Collection schemas, DTO translation, transactional ordering. |
 | `lib/server/media-image.ts`, `media-references.ts`, `media-usage.ts`, `media-storage.ts` | Image decode/limits, reference locks, usage protection, managed file I/O. |
@@ -65,8 +65,8 @@ Verified local setup: Windows, Laragon PostgreSQL 16.16, Node.js 22.18.0, Prisma
 | `DATABASE_URL` | PostgreSQL connection. Local tools use a loopback database; integration harnesses require permission to create/drop disposable databases. |
 | `AUTH_SECRET` | Required for access JWT and preview JWT signing/verification; at least 32 characters and not placeholder. Refresh credentials are opaque and hashed at rest, not JWT-signed. |
 | `REVALIDATE_SECRET` | HMAC shared secret for webhook. If absent, backend logs a warning and skips outgoing revalidation; receiving endpoint rejects requests without configured secret. Set in any integrated environment. |
-| `SITE_URL` | Explicit application origin required for invite/reset links. Use a recipient-reachable HTTPS origin in production. Loopback is for same-device development. Also used by outgoing revalidation. |
-| `RESEND_API_KEY` | Required for invite and reset emails. Use a Resend key with sending access. Store it in a private server environment or an ignored local env file. |
+| `SITE_URL` | Explicit application origin required for password reset links. Use a recipient-reachable HTTPS origin in production. Loopback is for same-device development. Also used by outgoing revalidation. |
+| `RESEND_API_KEY` | Required for password reset emails. Use a Resend key with sending access. Store it in a private server environment or an ignored local env file. |
 | `MAIL_FROM` | Required sender address or `Display Name <address>`. Use the testing sender locally and a verified domain for production. |
 | `MEDIA_DIR` | Managed upload root. Empty uses `<project>/public/uploads`; production should use persistent storage. Docker web service uses `/app/uploads`. |
 | `MEDIA_BASE_URL` | Optional public origin/prefix prepended to generated `/uploads/...` URLs. Configure trusted HTTPS origin in production. |
@@ -98,7 +98,7 @@ Host-run Prisma commands connect through the loopback `DATABASE_URL`; the web co
 
 ## API and access summary
 
-The complete method/path/request/response inventory is in [API_CONTRACT.md §6](API_CONTRACT.md#6-inventaris-endpoint-terverifikasi). Public content endpoints are GET-only. Authentication endpoints cover login, refresh, recovery, invitation acceptance, current user, logout, logout-all, and password change. Admin endpoints cover static content lifecycle, five collections and reorder, media, settings, users/invitations, and preview token issuance.
+The complete method/path/request/response inventory is in [API_CONTRACT.md §6](API_CONTRACT.md#6-inventaris-endpoint-terverifikasi). Public content endpoints are GET-only. Authentication endpoints cover login, refresh, recovery, current user, logout, logout-all, and password change. Admin endpoints cover static content lifecycle, five collections and reorder, media, settings, user creation, management and administrator password resets, and preview token issuance.
 
 Admin access uses Bearer access tokens; only `admin` and `editor` roles exist. Editors may edit/publish content, edit/reorder collections, upload/read media and request preview; deletion, user management, approval, and settings writes require admin as detailed in the contract. Access credentials expire after 15 minutes; refresh credentials after 7 days and rotate on use. The login throttle is process-local/email-keyed and is not suitable as a distributed production limiter.
 
@@ -144,10 +144,18 @@ For a visual comparison, serve a pre-CMS checkout on a separate loopback port an
 - CMS preview obtains authorization through POST /api/cms/preview. The BFF stores a temporary locale-bound HttpOnly cookie and the iframe uses the actual locale page with cmsPreview=1. Draft rendering requires a valid CMS session and preview cookie.
 - For local development, add your Resend sending key as `RESEND_API_KEY` to the ignored `.env`, set `MAIL_FROM="TERANG <onboarding@resend.dev>"`, and set `SITE_URL=http://localhost:3000`. Restart the application after editing its environment. Loopback links open only on the device running the application.
 - The testing sender is restricted to the email associated with the Resend account. For production, verify your sending domain in Resend, configure `MAIL_FROM` with an address on that domain, and set `SITE_URL` to the recipient-reachable HTTPS origin. Keep the API key private and leave `RESEND_DEBUG` off so raw provider errors stay out of application logs. [Resend sender restrictions](https://resend.com/docs/api-reference/errors)
-- Invitations and password resets use the official Resend SDK. The legacy `MAIL_WEBHOOK_URL` transport was removed. The content revalidation webhook is independent.
-- The CMS distinguishes an account saved as invited from a submission accepted by Resend. After a failed submission, fix the configuration or provider issue and choose **Resend invitation** for the pending user. This rotates the invitation link. Password recovery keeps its generic public response. Application failure logs contain the flow and a sanitized reason.
+- Password recovery uses the official Resend SDK. Direct account creation and administrator password resets work independently of email configuration. The legacy `MAIL_WEBHOOK_URL` transport was removed. The content revalidation webhook is independent.
+- Password recovery gives the same public response for known and unknown addresses, including when Resend rejects submission. Application failure logs contain the flow and a sanitized reason.
 - In the Resend dashboard, look up the recipient and time under Emails for delivery events, or check Logs for a rejected API request. Provider acceptance means Resend returned an email ID. Confirm inbox receipt with the recipient separately. [Resend email API and logs](https://resend.com/features/email-api)
 - Webhook request uses raw JSON body and `X-Signature: sha256=<hex HMAC-SHA256>`. Receiver verifies the raw bytes in constant time, accepts timestamps no more than five minutes old or one minute in the future, validates JSON event/locales/tags, then revalidates tags and `/{locale}` paths. Sender makes one initial attempt plus up to three retries (delays 1s/5s/30s; each request timeout 5s). Revalidation failure after successful publication does not roll back the database transaction. External CDN cache invalidation is not guaranteed by this endpoint.
+
+## Direct user onboarding and password management
+
+- Administrators use **Add user** to create an active Administrator or Editor account and assign its initial password. The CMS defaults to Editor and confirms the password locally. Login works with the assigned credentials immediately.
+- Administrators use **Reset password** for another user. Reset preserves role and status and revokes all target sessions and outstanding recovery tokens in one transaction. Both roles can change their password through **My account** after providing the current password. The initiating session stays active and other sessions and reset tokens are revoked. Email recovery revokes all sessions. Protected endpoints reject revoked access tokens before JWT expiry.
+- New passwords contain 6 to 64 Unicode code points with no composition requirements. The server preserves whitespace and other characters, rejects a password equal to the account email, and uses the existing versioned SHA-256 prehash before bcrypt. The bcrypt legacy verifier remains available for existing accounts. The six-character minimum was approved for usability and is below the 15-character single-factor minimum in NIST guidance. Use longer, unique passwords. [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html)
+- The former accept and resend APIs return `410 INVITATION_RETIRED`. Resend still requires administrator authorization. The old CMS acceptance page redirects to login. Historical Prisma invitation fields and status remain for compatibility. Deployment requires no schema migration or historical data changes.
+- For isolated browser verification, run `node scripts/cms-regression.mjs --direct-onboarding-only`. Set `CMS_TEST_BROWSER` to an installed Chromium browser executable if needed. The harness uses disposable users and mocked Resend. To check manually in an isolated environment, create an editor, sign in separately, reset the editor password from the admin session and verify the editor is signed out. Sign in with the new credentials and change the password via **My account**.
 
 ## Known limitations and deployment prerequisites
 

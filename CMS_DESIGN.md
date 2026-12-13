@@ -5,7 +5,7 @@ Build the functional CMS in the TERANG Next.js application. The 17 finalized req
 | Stage | Deliverable |
 |---|---|
 | A | Protected CMS routes, reusable UI components, responsive shell, bilingual navigation and role-aware actions. |
-| B | Login, reset, invitation, session restoration and coordinated renewal, account and logout. |
+| B | Login, password recovery, session restoration and coordinated renewal, account and logout. |
 | C | Dashboard derived from live content and publication status. |
 | D | Media library, upload progress, search, pagination, details and reusable picker. |
 | E | Section cards, localized forms, draft workflow, version history and conflict recovery. |
@@ -775,41 +775,41 @@ backend authorization.
 
 ## 2.1.18 User Management
 
-Administrator capabilities:
+User Management V2 uses three compact cards for total, active, and inactive accounts. The counts cover the complete user collection. The paginated table combines case-insensitive name or email search with role and status filters. The desktop toolbar targets 240px for search, 140px for role, and 130px for status, with 36px control heights. Controls wrap on smaller screens.
 
-- View users.
-- Search and paginate users.
-- Invite users.
-- Resend eligible invitations.
-- Assign supported roles.
-- Activate or deactivate eligible accounts.
-- Manage account status.
+The table shows initials, account identity, localized roles and statuses, and a keyboard-accessible action menu. The authenticated account is marked by user ID. Its menu offers profile editing only. Administrators can change other eligible users’ roles, reset their passwords, and activate or deactivate their accounts.
 
-Respect backend restrictions:
+Add, Edit, and Reset Password use centered dialogs with a scrollable form body and visible header and footer. Add User defaults to Editor and creates an active account with an administrator-assigned password. Edit keeps email read-only and preserves self-role protection. Password fields use inline visibility controls and validation. Reset Password revokes the target's sessions and leaves account status unchanged.
 
-- Administrators cannot change their own role or status.
-- The last active administrator must be protected.
-- User deletion is not supported.
-- Invitation and account status rules must be enforced.
+Deactivation uses the shared destructive confirmation. Activation uses a neutral confirmation. Both are reversible account status changes. The last active administrator is protected by the backend, and users cannot be permanently deleted. Successful changes use the CMS toast.
+
+Run `node scripts/cms-regression.mjs --users-only` for isolated Chromium verification. Set `CMS_USER_SCREENSHOTS` to a directory to save desktop, laptop, and mobile captures.
 
 ## 2.1.19 Authentication & Account
 
-Required screens and capabilities:
+Login, Forgot Password, and Reset Password share the Editorial Split layout in the authentication route group. The full-height desktop layout pairs TERANG yellow artwork with a dark panel and a centered form up to 390px wide. The layout uses the existing wordmark asset, Manrope and DM Sans tokens, and the shared ID/EN switcher. At 860px and below, the artwork is hidden and the dark panel displays the wordmark in its header. The document can scroll when space is limited.
 
-- Login.
-- Forgot password.
-- Reset password.
-- Accept invitation.
-- Account information.
-- Change password.
-- Logout.
-- Logout from all sessions.
+Orbital Motion uses a decorative SVG with asymmetrical elliptical paths. Two layers rotate in opposite directions over 30 and 22 seconds. Two markers follow their ellipses over 20 and 24 seconds. The fixed brand words CAHAYA, MANUSIA, and MOMEN move independently on staggered eight-second loops with an 8–16px range. The artwork stays mounted during client navigation. Forms enter with a 190ms opacity and translation transition. The application uses CSS transforms for motion and does not require a runtime animation dependency.
 
-Authentication implementation must follow the
-existing backend security contract.
+The desktop pause control stops the artwork at its current position and retains that setting during navigation within the authentication layout. Reduced motion stops the orbital and type animations and removes the form transition. The hidden mobile artwork has no running animations. The SVG and brand artwork text stay out of the focus order and screen-reader navigation.
 
-The final session storage and refresh-token handling
-architecture remains a technical implementation decision.
+The three forms share localized labels, focus treatment, and feedback. Login and Reset Password reuse the CMS inline password controls, and the reset form uses the Phase 1 Unicode password validator. Recovery keeps the generic response and uses a single recovery state for invalid, expired, or used links. Switching language keeps the current route and any required reset query. Successful reset returns to sign-in with a token-free confirmation URL. The existing account, session, authorization, and Resend contracts apply to all three routes.
+
+Run `node scripts/auth-ui-regression.mjs` for isolated browser verification with mocked Resend. Set `CMS_AUTH_SCREENSHOTS` to a directory for desktop and mobile captures, and set `CMS_AUTH_RECORD=1` to capture 32 seconds of orbital motion as WebM. The browser check follows a complete rotation and checks the transforms on both sides of each animation boundary.
+
+Phase 3 verification covered six Chromium viewport sizes from 1920×1080 to 390×844 and an additional 390×420 viewport for limited vertical space. It passed navigation continuity, pause and reduced motion, keyboard login, in-flight submission protection, generic recovery, expired and used links, Unicode reset, and session revocation. Authentication and API consistency regressions passed. The full CMS browser suite still reaches the pre-existing 1366px sidebar-scroll assertion.
+
+### My Account V2
+
+My Account uses the Two Column Workspace. The left 40% holds Profile Information and Login Sessions. Account Security uses the right 60%. A container query switches to a single column when the CMS content width reaches 730px, including space occupied by the sidebar. The mobile and keyboard order is Profile Information, Account Security, then Login Sessions.
+
+The read-only profile uses the authenticated user’s name, email, role, and status. Initials and role labels are shared with User Management. Both administrators and editors can change their password using independent visibility controls, inline validation, and the existing 6–64 Unicode character policy. A successful request clears the fields, restores masking, and displays the CMS toast. The current session stays active and other sessions are revoked.
+
+The Login Sessions card uses a neutral confirmation for the current device and the shared destructive confirmation for all sessions. Both confirmations start on Cancel, remain open on failure, and use the existing sign-out endpoints and login redirect. All profile, password, and session controls are available in Indonesian and English.
+
+Run `node scripts/cms-regression.mjs --account-only` for isolated Chromium verification. Set `CMS_ACCOUNT_SCREENSHOTS` to a directory to save the workspace, validation, and confirmation captures.
+
+Chromium verification passed at six viewport sizes from 1920×1080 through 390×844 and with both sidebar modes. It covered both roles and locales, field validation, keyboard navigation, confirmation focus and Escape, request failure and retry, and session revocation. A password change kept the requesting session active. Current-device sign-out preserved another session, and all-session sign-out revoked every session. Authentication, API consistency, and focused User Management regressions passed. The full CMS browser suite still stops at the pre-existing 1366px sidebar-scroll assertion.
 
 ## 2.1.20 Responsive Behavior
 
@@ -846,6 +846,136 @@ Desktop-first Responsive.
 
 All essential CMS functionality must remain accessible
 across supported screen sizes.
+
+### Global UI Polish Phase 1
+
+The protected CMS uses document scrolling for page content. The desktop sidebar and the 64px topbar remain sticky to the viewport. The sidebar has a persistent brand header, an independently scrolling link region, and a footer with My Account and View website. At heights of 280px or less, the links and footer share a single scroll region below the wordmark. The 232px and 72px sidebar widths, icon alignment, language switcher, and stored sidebar preference are retained.
+
+The previous regression used 1366×720 and expected a scrollbar regardless of content. The navigation measured 648px and fit below the 64px logo at both 720px and 768px. At 620px it could scroll, but the footer scrolled away with the links. The replacement coverage checks the standard-height fit and requires real independent scrolling at 1366px with taller text and at a shorter viewport. It also verifies keyboard access, the fixed logo and footer, and the fallback at 220px.
+
+Mobile navigation uses the shared drawer and one scroll region. The close control stays visible while links scroll. Internal navigation dismisses the drawer after existing navigation guards approve the route. Resizing into desktop mode releases the mobile modal and its scroll lock. The main grid can shrink within its allocated column, and the profile dropdown can scroll locally when viewport height is limited.
+
+Run `node scripts/cms-regression.mjs --shell-only` for focused verification. Set `CMS_SHELL_SCREENSHOTS` to a directory to collect the shell captures. The full CMS suite proceeds past the sidebar and dashboard. Its next blocker is the legacy SEO recovery test, which expects an Open preview button for the website iframe that the approved SEO workspace removed.
+
+Focused shell verification passed in Chrome and Edge at all eight requested viewport sizes and the short-height cases. It checked every approved protected workspace for horizontal overflow at 1366px, 1024px, 390px, and 360px. It also covered sticky controls, unsaved editor changes during sidebar toggles, nested Gallery media-picker focus and scroll locking, and navigation for administrators and editors in ID and EN. Focused My Account verification passed in Chrome. The installed Firefox binary did not establish a Playwright session, and WebKit was unavailable.
+
+### Visual regression hotfix, Phase 1.1
+
+The fresh pre-hotfix Chromium run measured a 16px separation between Ringkasan and SITUS WEB and a centered 68×68px yellow avatar. The reported overlap and oval avatar did not reproduce in that run. The sidebar filled the viewport at all measured sizes. At 1366×768 and 1280×720 the navigation fit, so wheel input left its scroll position at zero. At 1366×500 and 1280×475 the same input moved the navigation independently while the logo and footer stayed in place. The Next.js development indicator was present in the development run. The hotfix does not change its positioning.
+
+The sidebar restores the approved flex layout and original navigation spacing. The logo sits above a single navigation scroller. My Account and View Website follow the navigation groups inside that scroller and remain reachable at short heights. The desktop topbar, profile menu bounds, and guarded mobile navigation dismissal retain the Phase 1 improvements. The My Account profile restores the approved 68px circular yellow-accent avatar, centered name and email stack, and content-sized role indicator within the existing 40:60 workspace.
+
+Run `node scripts/cms-regression.mjs --visual-restoration-only` for the focused shell and My Account checks. The shell checks row and heading geometry, wheel and keyboard scrolling, and thumb dragging when a native scrollbar gutter is present. Normal navigation can fit at 1366 by 768 and 1280 by 720. The test also covers enlarged navigation text and shorter viewports to exercise actual overflow. The My Account checks cover avatar dimensions and color, vertical name and email order, centering, and role indicator width. Set `CMS_SHELL_SCREENSHOTS` and `CMS_ACCOUNT_SCREENSHOTS` to capture the two workspaces.
+
+### Responsive navigation, Phase 1.2.1
+
+The compact navigation applies below 768px and in portrait layouts up to 1100px wide. Its topbar keeps the menu button, existing TERANG wordmark, ID / EN switcher, and account trigger. The account dropdown shows the full name, role, and account actions. The breadcrumb and inline identity remain visible in rail layouts.
+
+The compact drawer is 288px wide, limited by the viewport, and uses the dynamic viewport height. The wordmark and close control share a header above a single navigation scroller. My Account and View Website follow the links in that same scroller. The shared dialog handles focus, Escape, backdrop dismissal, and background scroll locking. Moving from the drawer to a rail layout closes the drawer and returns focus to the sidebar toggle.
+
+The compact drawer enters from the left over 250ms with ease-out and exits toward the left with ease-in. The backdrop fades independently. The shared dialog remains open through the exit, and links in the drawer navigate after it finishes. Reduced motion skips the slide and fade.
+
+Landscape layouts from 768px through 1100px start with the existing collapsed rail. Its expanded state is held in the current CMS shell. Desktop widths above 1100px continue to use the existing saved `terang-sidebar` preference. Tablet toggles leave that preference intact.
+
+Run `node scripts/cms-regression.mjs --navigation-only` for the focused Chromium checks. Set `CMS_SHELL_SCREENSHOTS` to capture mobile, tablet portrait, tablet landscape, and desktop examples.
+
+The focused suite passed at 360 × 640, 390 × 844, 430 × 932, 768 × 1024, 1024 × 768, 1280 × 720, 1366 × 768, 1440 × 900, and 1920 × 1080. It covered ID and EN navigation, Administrator and Editor visibility, independent wheel and keyboard scrolling, dropdown and drawer focus, backdrop and route dismissal, and preservation of the desktop preference across viewport changes. A 1024 × 500 landscape case exercised overflow in both rail states. Verification used Chromium viewport emulation with disposable accounts.
+
+### Responsive collection pages, Phase 1.2.2
+
+Project Gallery and Clients & Trust share responsive controls. At widths below 768px, search fills the space beside the status filter and can wrap above it when space is tight. Reorder and the primary Add action share an equal-width row. From 768px through 1100px, the filter and action groups stay compact and wrap as groups when the available content width requires it. Above 1100px, the Add action remains in the original desktop header.
+
+Project Gallery uses one, two, and three columns across the mobile, tablet, and desktop layouts. Clients & Trust uses two columns on mobile and three on tablet and desktop. The existing 16:9 frames keep Gallery photo cover. Mobile and tablet logo frames constrain their inner grid tracks so tall logos fit with centered containment. Responsive titles wrap within their cards and reorder rows, and mobile card gaps use 12px. The shell provides the existing 16px mobile page padding.
+
+Run `node scripts/cms-regression.mjs --responsive-collections-only` for the focused Chromium checks. Set `CMS_COLLECTION_SCREENSHOTS` to capture both pages in Indonesian and English.
+
+Both pages passed at 360 × 640, 390 × 844, 430 × 932, 768 × 1024, 1024 × 768, and 1366 × 768 in both interface languages. A 768 × 600 landscape check confirmed the toolbar wraps with the expanded rail. The isolated fixtures verified keyboard menus, combined search and status filtering, and saved reorder changes. A tall logo fixture also exposed clipping in the original desktop preview rules. The containment correction applies at mobile and tablet widths.
+
+### Skeleton loading, Phase 2.1
+
+The authenticated shell stays mounted around the protected route boundary. Its fallback selects placeholders for the destination page. Page Content and My Account render their static or server-provided content as soon as that route is ready. Dashboard keeps its heading, links, and publication labels visible while individual metrics and statuses load. The editor, collections, Media Library, SEO, settings, and users retain their headings and controls and reserve space only for unavailable data. Preview and media picker loading stays within the existing overlay or panel.
+
+Shared placeholder blocks use `#242424` with a subtle `#303030` horizontal shimmer over 1.6 seconds. Reduced motion uses a static fill. They reuse the existing grid, card, table, and form classes. Gallery and Clients retain their respective responsive column counts, and account placeholders use the existing profile, sessions, and security grid areas. Decorative shapes are hidden from assistive technology. Pending regions mark themselves busy and use localized status announcements.
+
+Loading follows request state. The editor reuses drafts already loaded for the selected language. Media and user results may remain visible while the same query refreshes, with actions suspended during that refresh and while a new search term is pending. New filter and page keys use their own loading regions. Failures and empty responses return to the existing page states.
+
+Run `node scripts/cms-regression.mjs --skeleton-only` for the focused Chromium checks. Set `CMS_SKELETON_SCREENSHOTS` to capture gated loading states.
+
+The focused checks passed at 390 × 844, 768 × 1024, 1024 × 768, and 1366 × 768 using held API responses in the disposable test app. They covered the responsive collection grids, the split editor, both interface languages, cached language snapshots, the nested media picker, search, failure and empty states, reduced motion, and shell persistence across navigation. Page Content and My Account were checked through fast client navigation. Their server-only fallbacks were outside the held API cases.
+
+### Empty, no-results, and error states, Phase 2.2
+
+The shared `WorkspaceState` renders empty collections, empty folders, filtered results, and data-loading errors. Collection states use the standard CMS surface and a 46px icon container. Compact states fit inside pickers, tables, previews, and existing workspaces. Status text and actions are localized in Indonesian and English. Empty and filtered results use status announcements. Load failures use an alert.
+
+Project Gallery, Clients & Trust, Media Library, and User Management distinguish successful empty responses from filtered results and request failures. Media Library and nested media pickers also distinguish empty folders. Empty-state creation actions use the existing permissions. Clearing filters resets search, filters, and pagination where applicable, restores search focus, and preserves the media view preference.
+
+Services and Featured Projects explain missing fixed records as a configuration issue. Dashboard metrics and publication statuses identify unavailable values individually. The split content editor, section preview, SEO, version history, and Site Settings use contextual states where applicable. The Page Content index and My Account continue to use their existing server-supplied data.
+
+Retryable errors expose a request-scoped retry. Authentication, authorization, and missing-resource responses have separate copy. A transient refresh failure can retain previously loaded data in the same context. Stale collection results remain visible with their actions unavailable until the refresh succeeds. The existing Phase 2.1 skeletons remain in use while required data is unavailable and a request is pending.
+
+Run `node scripts/cms-regression.mjs --workspace-states-only` for focused Chromium coverage with controlled API responses and disposable accounts. Set `CMS_STATE_SCREENSHOTS` to capture representative states.
+
+The focused Chromium checks cover 360×640, 390×844, 768×1024, 1024×768, and 1366×768. They exercise both locales, Admin and Editor permissions, empty and filtered collections, folder states, fixed-record and access errors, failed and successful retries, and retained background results. The Phase 2.1 skeleton checks also cover responsive placeholders, loading transitions, persistent navigation, and reduced motion.
+
+### Workspace state refinements, Phase 2.2.1
+
+At 600px and below, the Media Library follows the existing mobile header breakpoint. The upload action spans the available width, followed by a native folder selector with localized folder names and counts from the existing count requests. Browsers that support customizable native selects show a dark menu with a yellow selected option. Other browsers use their system picker. Search and the Grid/List controls share one row. Wider layouts keep the existing folder buttons.
+
+Recoverable refresh failures with usable previous results use an inline workspace state. It places a neutral icon beside the message and the retry action on the right, with the action below the text on mobile. Requests with no usable data keep their existing error presentation.
+
+The Clients & Trust and Gallery search labels previously drew a focus outline while the CMS-wide `:focus-visible` rule also outlined their nested inputs. Composite fields now draw the accent outline on their wrapper while the input is focused. Standalone fields and separately focusable controls retain their own keyboard focus indicators.
+
+The focused Chromium workspace-state checks exercise Media Library at 360, 390, 430, 768, 1024, and 1366px widths, including localized folder counts, both upload entry points, populated and empty folders, and preserved list mode. They also check focus with clicks and Tab, simulated invalid field styling, compact retry behavior at mobile and desktop widths, and the full error state on initial failure. The focused skeleton checks continue to cover the approved loading layouts.
+
+### Pending and action states, Phase 2.3
+
+Async CMS actions use the shared `PendingButton` with a contextual Indonesian or English label, an accessible busy state, and a spinner that is static under reduced motion. The idle content reserves the button's space during the request. Mutation handlers lock synchronously where repeated clicks or form submissions could trigger overlapping writes. Forms preserve input on failure, and confirmation dialogs keep cancellation unavailable while their request is active. An unconfirmed request timeout asks the user to check the latest data before trying again.
+
+The existing CMS toast surface now shows one notification at a time, with success, error, warning, and information tones. Durations are four, eight, six, and four seconds respectively. Hover and keyboard focus pause dismissal. Toasts sit above sticky actions or inside the active upload or media detail drawer. Validation, permission, and recoverable request errors stay inline.
+
+Collection, Media Library, User Management, and content refresh requests are separate from writes. Confirmed writes can announce success before the read settles. A failed read uses the existing workspace state, and retry repeats the read only. Stale results retain their existing action restrictions. Upload queues retain successful files and retry failed files individually. Progress stays indeterminate until the transport reports measurable bytes.
+
+Coverage includes fixed and editable collections, Media Library and its picker, the split editor and SEO, Website Settings, User Management, and My Account. Dashboard and the Page Content index remain read-oriented and use the shared load recovery states. Run `node scripts/cms-regression.mjs --pending-actions-only` with the isolated fixture database. Set `CMS_ACTION_SCREENSHOTS` to capture desktop and mobile states. The focused checks use controlled request delays and errors to exercise duplicate saves, confirmation recovery, partial uploads, reduced motion, and localized feedback.
+
+The focused Chromium action run passed at 390, 768, 1024, and 1366px. It covered Gallery reorder and refresh-only recovery, Services form retry, SEO draft and publication, Website Settings recovery, Media Library partial upload and individual retry, and My Account password change recovery. It also verified toast dismissal and the existing reduced-motion preference. The full regression suite and production build are deferred to Full Functional QC.
+
+The Gallery and Clients responsive checks passed at six widths in both languages, including keyboard menus, filters, and persisted reorder. The fixture run still reports the existing desktop Apple logo frame overflow. User Management workspace checks passed for role editing, activation, deactivation, localization, and pagination. The supplemental browser onboarding flow stopped at sign-in with the submit button still disabled in the isolated editor context. The isolated authentication API checks verified administrator password reset, session revocation, and permission restrictions.
+
+### Targeted visual fixes, Phase 3.2
+
+The client-logo frame uses the same zero-minimum grid track and image sizing at desktop, tablet, and mobile widths. At 1366px, the Apple fixture previously rendered a 369px-tall image box inside a 193px-tall frame. The containment rules preserve the 16:9 frame, `object-fit: contain`, and the existing 12px mobile and 24px wider padding.
+
+Invalid fields in collection drawers use the semantic error border through a drawer-scoped selector. Focus retains its independent yellow outline. The compact Media Library upload retry uses shorter visible text in Indonesian and English, retains the full accessible pending label, and reserves space for the spinner in that control.
+
+The focused Chromium check passed for portrait, landscape, square, and transparent logo fixtures at 390, 1024, and 1366px. It checked normal and invalid borders with and without focus and confirmed that both upload button labels fit during held requests in Indonesian and English. Run `node scripts/cms-regression.mjs --targeted-visual-only` and set `CMS_VISUAL_SCREENSHOTS` to capture the results.
+
+### Collection validation and upload retry, Phase 3.2.1
+
+Collection drawers use the existing input constraints and bilingual required-field checks with native validation tooltips disabled. Recognized server validation paths appear as localized messages beside their controls, including media selection and translated fields. Each message is linked with `aria-describedby`. The first invalid control receives focus, with its language tab or collapsed settings revealed as needed. Unmapped and request-level errors remain in the general notice area.
+
+Individual Media Library upload retries keep their idle dimensions and show a centered spinner while pending. The retry retains a localized accessible name and follows the existing reduced-motion setting. Upload status and progress remain in the queue row.
+
+The focused Chromium checks passed for bilingual required fields, inline server errors, correction and resubmission, and keyboard focus. The retry button stayed 72×32px at 390px and 1366px, with one request after rapid clicks. Run `node scripts/cms-regression.mjs --collection-inline-only` and set `CMS_INLINE_SCREENSHOTS` to capture the inline error and the idle and pending retry states.
+
+### Confirmation scroll lock and terminology, Phase 3.3
+
+Chromium reproduced background scrolling with Website Settings at 1366px and SEO Publish at 390px. A wheel gesture moved the workspace from 70px to the top while each confirmation was open. The shared document lock now follows the native modal state, keeping the scrollbar gutter reserved and the background locked until the last modal closes. Dialog content retains its own scrolling.
+
+The workspace heading, loading state, navigation, and breadcrumbs share **Selected Projects / Proyek Pilihan**. Publication status, action, pending text, and success feedback use shared Indonesian and English labels. The existing hidden and approval labels retain their separate meanings.
+
+Run `node scripts/cms-regression.mjs --interaction-terminology-only` for focused Chromium checks of the scroll lock, nested dialogs, workspace naming, publication labels, and pending button dimensions.
+
+The focused checks passed at 1366px desktop and 390px mobile. They verified position and width preservation, internal dialog scrolling, nested lock release, bilingual navigation and publication copy, and stable pending dimensions. Escape returned focus to both standard confirmation launchers and to Restore inside Version History. Closing the outer asynchronous Version History dialog did not return focus to its launcher during the check.
+
+### Keyboard interaction and focus restoration, Phase 4.2
+
+Version History captures its launcher before the request disables the button. A retry uses the same launcher. The shared modal restores focus without scrolling when the target is still available and focus can return without interrupting another modal. Restore confirmation keeps its own focus return inside Version History.
+
+Gallery and Clients & Trust share keyboard handling for their existing action menus. Enter or Space opens the menu and focuses the first enabled action. Arrow keys and Home or End move between enabled actions. Escape returns focus to the trigger, and Tab or Shift+Tab continues through the page. Edit drawers and delete confirmations take focus on open and return it to an available trigger on dismissal.
+
+Run `node scripts/cms-regression.mjs --interaction-focus-only` for focused Chromium coverage on an isolated database. Before the fix, Chromium reproduced both collection menus opening without moving focus to an action.
+
+After the fix, Chromium passed at 1366×768 and 390×844. The checks covered menu keys, pointer dismissal, edit and delete overlay focus, successful deletion of disposable records, delayed Version History loading, failed loading and retry, nested Restore dismissal, and return to the History launcher without moving the page. Affected-file ESLint and `git diff --check` passed.
 
 ## 2.1.21 Backend Adjustment Requirements
 
@@ -991,7 +1121,7 @@ Acceptance covers the local integrated application with disposable PostgreSQL, c
 - Keep local edits per content locale. Saving a section replaces its top-level object using the draft version as a precondition. A conflict offers reload and review while preserving local input. Restore creates a draft for review before locale-wide publication.
 - Collection visibility takes effect on save for both languages. The reorder editor submits every ID in server order. The media drawer only assigns the selected image on confirmation. Uploading and assigning are separate operations.
 - The interface language, content locale and sidebar preference are independent. The desktop preview offers 1440, 768 and 390 pixel frames. Tablet users can switch between form and preview. A mobile menu and fullscreen drawer keep keyboard navigation available.
-- An interrupted mutation requires a read of the current state before retry. An invitation delivery failure can leave an invited account that supports resend. Media deletion conflicts can include references in drafts, publications and historical versions.
+- An interrupted mutation requires a read of the current state before retry. An administrator password reset revokes the target user sessions. Share the assigned password securely. Media deletion conflicts can include references in drafts, publications and historical versions.
 - Normal text uses ivory or secondary grey on dark surfaces. The fine separator is decorative. Interactive borders use the brighter control color. Focus uses a two-pixel yellow outline. Verify keyboard focus return, 320-pixel reflow and reduced motion alongside desktop workflows.
 
 The supporting draft also suggested a return-to-original-route login, a three-way leave-editor dialog, exact wireframe dimensions, searchable user names across pages, additional component variants, preview timestamps, and design prototypes. These proposals have no separate implementation approval. The approved requirements are recorded in section 2.1.2. The interface uses the actual API capabilities for filtering, history metadata and publication status.

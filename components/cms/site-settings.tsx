@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SettingsData } from "@/lib/server/settings";
-import { api, Feedback, labels, LanguageTabs, Loading, useConfirm, useLanguage, useUnsaved, type Locale } from "./core";
+import { api, Feedback, PendingButton, useToast, labels, LanguageTabs, useConfirm, useLanguage, useUnsaved, type Locale, pageDescriptions } from "./core";
+import { SettingsSkeleton } from "./skeleton";
+import { LoadError } from "./workspace-state";
 import { fieldIssue, firstIssuePath } from "./content-fields";
 import { Icon, moduleIcons } from "./icons";
 
@@ -80,6 +82,7 @@ export function Settings() {
   const [locale, setLocale] = useState<Locale>("id");
   const [state, setState] = useState<{ draft: Draft; baseline: string }>();
   const [error, setError] = useState<unknown>();
+  const notify = useToast();
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempt, retry] = useState(0);
@@ -154,10 +157,12 @@ export function Settings() {
       };
       setState({ draft: savedDraft, baseline: JSON.stringify(payload(savedDraft)) });
       setSaved(true);
+      notify(t("Pengaturan situs diperbarui.", "Website settings updated."));
     } catch (reason) {
       const language = /^whatsappCta\.translations\.(id|en)\./.exec(firstIssuePath(reason) ?? "")?.[1];
       if (language === "id" || language === "en") setLocale(language);
-      setError(reason);
+      if (firstIssuePath(reason)) setError(reason);
+      else throw reason;
     } finally {
       setBusy(false);
       saveLock.current = false;
@@ -172,14 +177,13 @@ export function Settings() {
 
   return <div className="cms-settings">
     <header className="cms-gallery-page-head"><div><h1>{t(...labels.settings)}</h1>
-      <p>{t("Kelola informasi kontak dan tautan media sosial website TERANG.", "Manage contact information and social media links for the TERANG website.")}</p>
+      <p>{t(...pageDescriptions.settings)}</p>
     </div></header>
-    {!draft ? error ? <div className="cms-settings-loading-error"><Feedback error={error} />
-      <button type="button" onClick={() => { setError(undefined); retry(value => value + 1); }}>{t("Coba lagi", "Retry")}</button>
-    </div> : <Loading /> : <form ref={form} className="cms-settings-form" onSubmit={event => {
+    {!draft ? error ? <LoadError error={error} title={t("Pengaturan situs gagal dimuat", "Couldn’t load website settings")}
+      retry={() => { setError(undefined); retry(value => value + 1); }} /> : <SettingsSkeleton /> : <form ref={form} className="cms-settings-form" onSubmit={event => {
       event.preventDefault();
       if (!dirty || busy || saveLock.current) return;
-      confirm(t("Terapkan pengaturan ke situs sekarang?", "Apply these settings to the website now?"), () => void save(draft));
+      confirm(t("Terapkan pengaturan ke situs sekarang?", "Apply these settings to the website now?"), () => save(draft), t("Menyimpan…", "Saving…"));
     }}>
       <SettingsCard title={t("Informasi kontak", "Contact information")} description={t("Informasi yang ditampilkan pada website.", "Information displayed on the website.")}
         icon={moduleIcons.account}>
@@ -258,12 +262,12 @@ export function Settings() {
           <Icon path="M12 5v14m-7-7h14" size={16} />{t("Tambah tautan", "Add link")}
         </button>
       </SettingsCard>
-      <Feedback error={error} success={saved ? t("Pengaturan situs diperbarui.", "Website settings updated.") : undefined} />
+      <Feedback error={error} />
       <div className="cms-seo-actions cms-settings-actions">
-        <section><strong role="status" data-saved={saved}>{status}</strong>
+        <section><strong data-saved={saved}>{status}</strong>
           <small>{t("Perubahan berlaku langsung setelah disimpan.", "Changes apply as soon as they are saved.")}</small>
         </section>
-        <button type="submit" className="cms-primary" disabled={!dirty || busy}>{t("Simpan pengaturan", "Save settings")}</button>
+        <PendingButton type="submit" className="cms-primary" disabled={!dirty} pending={busy} pendingLabel={t("Menyimpan…", "Saving…")}>{t("Simpan pengaturan", "Save settings")}</PendingButton>
       </div>
     </form>}
     {confirmation}

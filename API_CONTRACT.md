@@ -459,7 +459,7 @@ Semua endpoint di bawah ini wajib menyertakan header `Authorization: Bearer <tok
 - `POST /api/v1/auth/refresh` — body `{ "refreshToken" }`
 - `POST /api/v1/auth/forgot-password` — body `{ "email" }`
 - `POST /api/v1/auth/reset-password` — body `{ "token", "newPassword" }`
-- `POST /api/v1/auth/accept-invite` — body `{ "token", "password" }`
+- `POST /api/v1/auth/accept-invite` (endpoint lama) mengembalikan `410 INVITATION_RETIRED`.
 
 **Endpoint terautentikasi (admin dan editor):**
 - `GET /api/v1/auth/me` — profil user yang sedang login
@@ -467,7 +467,7 @@ Semua endpoint di bawah ini wajib menyertakan header `Authorization: Bearer <tok
 - `POST /api/v1/auth/logout-all` — mencabut semua sesi milik user
 - `PATCH /api/v1/auth/password` — body `{ "currentPassword", "newPassword" }`; mencabut semua sesi lain
 
-**Respons `login`, `refresh`, dan `accept-invite` (`200`):**
+**Respons `login` dan `refresh` (`200`):**
 ```json
 {
   "success": true,
@@ -488,15 +488,15 @@ Semua endpoint di bawah ini wajib menyertakan header `Authorization: Bearer <tok
 **Aturan:**
 - **Login:** email salah dan password salah dijawab sama (`401 INVALID_CREDENTIALS`). Saat ini lima kegagalan per email dalam satu proses selama 15 menit mengunci login 15 menit (`429 TOO_MANY_ATTEMPTS` dengan header `Retry-After`). Pembatasan gabungan email dan IP lintas instance belum tersedia. Akun `disabled` dengan kredensial benar: `403 ACCOUNT_DISABLED`. Akses CMS dan refresh hanya berlaku untuk akun `active`.
 - **Refresh:** token lama langsung tidak berlaku setelah dipakai. Pemakaian ulang token yang sudah dirotasi dan belum kedaluwarsa menghasilkan `401 REFRESH_TOKEN_REUSED` dan mencabut keluarga sesi tersebut, termasuk penerusnya. Login lain tetap berlaku. Token kedaluwarsa menghasilkan `401 INVALID_REFRESH_TOKEN`. Jika rotasi sudah selesai sebelum autentikasi `logout-all`, ulangi logout-all dengan access token terkini.
-- **Password:** minimal 12 karakter, maksimal 128, tidak boleh sama dengan email. `currentPassword` yang salah pada `PATCH /auth/password` dijawab `422 VALIDATION_ERROR` dengan `details` pada field tersebut.
+- **Password:** 6 hingga 64 karakter Unicode, tanpa aturan komposisi, tidak boleh sama dengan email. Spasi dipertahankan. `currentPassword` yang salah pada `PATCH /auth/password` dijawab `422 VALIDATION_ERROR` dengan `details` pada field tersebut.
 - **Lupa password:** `forgot-password` selalu menjawab `202` tanpa membocorkan apakah email terdaftar. Email berisi link sekali pakai berlaku 1 jam; maksimal 3 permintaan per jam per email. `reset-password` mencabut semua sesi user.
-- **Undangan:** token berlaku 72 jam dan sekali pakai. Pengiriman ulang menggantikan token sebelumnya selama akun berstatus `invited`. `accept-invite` mengaktifkan akun dan langsung mengembalikan token seperti login.
+- **Undangan lama:** pembuatan dan penggunaan token undangan sudah dinonaktifkan.
 
 **Kode error auth:**
 
 | HTTP | `code` | Kapan |
 |---|---|---|
-| 400 | `INVALID_TOKEN` | Token undangan atau reset tidak valid, kedaluwarsa, atau sudah dipakai |
+| 400 | `INVALID_TOKEN` | Token reset tidak valid, kedaluwarsa, atau sudah dipakai |
 | 401 | `UNAUTHORIZED` | Access token tidak ada, tidak valid, kedaluwarsa, atau sesinya dicabut. Klien mencoba refresh sekali; jika gagal, arahkan ke login |
 | 401 | `INVALID_CREDENTIALS` | Email atau password salah |
 | 401 | `INVALID_REFRESH_TOKEN` | Refresh token tidak dikenal atau kedaluwarsa |
@@ -677,9 +677,12 @@ Aturan:
 - Perubahan settings langsung berlaku (tanpa draft) dan memicu revalidate (lihat 4.3).
 
 ### 3.9 Manajemen Pengguna (khusus `admin`)
+- Filter opsional `q` mencari bagian nama atau email tanpa membedakan huruf besar dan kecil. Pencarian dapat dipakai bersama filter peran dan status. `status=inactive` mencakup `disabled` serta akun historis `invited`. Nilai status lama tetap didukung.
+- `summary=1` menambahkan `meta.summary: {total,active,inactive}` berisi jumlah seluruh pengguna, terlepas dari filter dan halaman. `meta.pagination.total` tetap menunjukkan jumlah hasil sesuai filter.
 - `GET /api/v1/admin/users` — List pengguna. Query: `role` (`admin` | `editor`), `status` (`active` | `invited` | `disabled`), `page` dan `limit` (bilangan bulat positif; default 1 dan 20; `limit` di atas 100 dibatasi menjadi 100). Parameter tunggal berulang atau nilai invalid menghasilkan `422 VALIDATION_ERROR`; hasil kosong memberi `totalPages: 0`. Urutan stabil `createdAt DESC, id ASC`.
-- `POST /api/v1/admin/users` — Tambah pengguna: body `{ "name", "email", "role" }` → `201`, akun berstatus `invited`, BE mengirim email undangan (berlaku 72 jam)
-- `POST /api/v1/admin/users/:id/resend-invite` — Kirim ulang undangan (hanya untuk status `invited`)
+- `POST /api/v1/admin/users` menerima `{name,email,role,password}` dan mengembalikan `201` dengan objek pengguna berstatus `active`. Email dinormalisasi dan akun dapat langsung login.
+- `POST /api/v1/admin/users/:id/resend-invite` adalah endpoint lama yang mengembalikan `410 INVITATION_RETIRED` untuk admin.
+- `POST /api/v1/admin/users/:id/reset-password` menerima `{newPassword}` dan mengembalikan `200 {reset:true}`. Hanya untuk akun pengguna lain yang aktif atau nonaktif. Semua sesi dan token reset target dicabut dalam transaksi yang sama.
 - `PATCH /api/v1/admin/users/:id` — Ubah `name`, `role`, atau `status` (`active` | `disabled`)
 
 **Objek pengguna:**
@@ -699,7 +702,7 @@ Aturan:
 - Tidak ada `DELETE`: akun cukup dinonaktifkan agar `updatedBy` dan `publishedBy` pada riwayat konten tetap menunjuk ke pengguna yang valid.
 - Mengubah `role` atau menonaktifkan akun mencabut semua sesi pengguna itu.
 - Admin tidak boleh mengubah `role` atau `status` akunnya sendiri: `403 CANNOT_MODIFY_SELF`.
-- Perubahan status ke `active` mengaktifkan kembali akun yang sudah menyelesaikan undangan. Untuk undangan yang belum diterima, aktivasi dilakukan melalui `accept-invite`.
+- Perubahan status ke `active` dapat mengaktifkan kembali akun nonaktif dengan kredensial. Akun historis `invited` tidak dapat diaktifkan melalui PATCH.
 - Harus selalu ada minimal satu admin dengan status `active`: `409 LAST_ADMIN`.
 - Email harus unik: `409 EMAIL_EXISTS`.
 - Admin pertama dibuat lewat seed atau CLI saat deploy, bukan lewat endpoint.
@@ -835,7 +838,7 @@ Halaman ID dan EN membaca DTO melalui fungsi server yang juga dipakai GET /api/v
 - Dua baris judul Hero dapat diedit per locale melalui headingLine1 dan headingLine2. Masing-masing menerima maksimal 16 code point, tanpa karakter kontrol atau pemisah baris. Nilai lama memakai “WE SHAPE” dan “THE LIGHT.” tanpa menulis ulang snapshot.
 - Layanan menyimpan mediaId nullable. Endpoint services dan content mengembalikan imageUrl nullable. Kartu dan dialog detail memakai fallback aset lokal untuk layanan tanpa gambar.
 - Folder services mendukung gambar layanan. Media yang dipakai layanan dilindungi dari penghapusan dengan 409 MEDIA_IN_USE.
-- Tampilan CMS di /cms memakai BFF /api/cms. Login dan penerimaan undangan mengembalikan data pengguna serta cookie sesi HttpOnly. BFF memverifikasi sesi database dan menerbitkan Bearer internal per request. Mutasi browser diperiksa terhadap origin aplikasi.
+- Tampilan CMS di /cms memakai BFF /api/cms. Login mengembalikan data pengguna serta cookie sesi HttpOnly. BFF memverifikasi sesi database dan menerbitkan Bearer internal per request. Mutasi browser diperiksa terhadap origin aplikasi.
 - POST /api/cms/preview menerima locale dan memasang cookie preview sementara. Halaman locale dengan cmsPreview=1 memeriksa sesi CMS, token, dan locale sebelum membaca draf. Pembacaan publik biasa menggunakan versi terbit. Jalur Draft Mode lama tetap tersedia untuk integrasi yang memakai preview token.
 - Publikasi locale, perubahan visibilitas koleksi, dan perubahan pengaturan terambil pada pembacaan berikutnya. Rendering dinamis memakai cache React per request.
 
@@ -854,8 +857,8 @@ Semua endpoint `/api/v1` memakai envelope aplikasi. Route auxiliary `/api/previe
 | `POST /api/v1/auth/login` | Publik | `{email,password}`; email valid, password nonempty | 200; access/refresh token, `expiresIn`, user. |
 | `POST /api/v1/auth/refresh` | Publik | `{refreshToken}` nonempty | 200; token baru dan user; token lama sekali pakai. |
 | `POST /api/v1/auth/forgot-password` | Publik | `{email}` valid | 202 `{accepted:true}` untuk email dikenal/tidak dikenal. |
-| `POST /api/v1/auth/reset-password` | Publik | `{token,newPassword}`; password 12–128 karakter | 200 `{reset:true}`. |
-| `POST /api/v1/auth/accept-invite` | Publik | `{token,password}`; password 12–128 karakter | 200 token pair dan user. |
+| `POST /api/v1/auth/reset-password` | Publik | `{token,newPassword}`; password 6 hingga 64 karakter Unicode | 200 `{reset:true}`. |
+| `POST /api/v1/auth/accept-invite` | Publik | Endpoint lama | 410 `INVITATION_RETIRED`. |
 | `GET /api/v1/auth/me` | Admin/editor | Bearer access token | 200; public user `{id,name,email,role,status,lastLoginAt,createdAt}`. |
 | `POST /api/v1/auth/logout` | Admin/editor | Bearer + `{refreshToken}` | 200 `{loggedOut:true}`; token milik user revoke satu keluarga; token unknown/foreign menjadi no-op sukses. |
 | `POST /api/v1/auth/logout-all` | Admin/editor | Bearer | 200 `{loggedOutAll:true}`; revoke semua sesi user. |
@@ -884,9 +887,10 @@ Semua endpoint `/api/v1` memakai envelope aplikasi. Route auxiliary `/api/previe
 | `GET,POST /api/v1/admin/media` | Admin/editor | GET query §12; POST multipart `file`,`folder` | GET 200 paginated safe DTO; POST 201 upload DTO. |
 | `GET,DELETE /api/v1/admin/media/:id` | GET admin/editor; DELETE admin | `id` path | GET 200 DTO; DELETE 200 `{deleted:true}` or 409 `MEDIA_IN_USE`. |
 | `GET,PUT /api/v1/admin/settings` | GET admin/editor; PUT admin | Full settings body §10 | 200 settings object; PUT applies immediately. |
-| `GET,POST /api/v1/admin/users` | Admin | GET filters/pagination; POST `{name,email,role}` | GET 200 paginated public user array; POST 201 invited user. |
+| `GET,POST /api/v1/admin/users` | Admin | GET filters/pagination. POST `{name,email,role,password}`. | GET 200 paginated sanitized users. POST 201 active user. |
 | `PATCH /api/v1/admin/users/:id` | Admin | Partial `{name?,role?,status?}`; at least one field | 200 public user; changes to role/status revoke sessions. |
-| `POST /api/v1/admin/users/:id/resend-invite` | Admin | no body | 200 `{user,inviteExpiresAt}`; invited status only. |
+| `POST /api/v1/admin/users/:id/resend-invite` | Admin | Endpoint lama | 410 `INVITATION_RETIRED`. |
+| `POST /api/v1/admin/users/:id/reset-password` | Admin | `{newPassword}` for another user | 200 `{reset:true}`. |
 | `POST /api/v1/admin/preview-token` | Admin/editor | `{locale:"id"|"en"}` | 200 `{token,expiresAt}`. Read-only preview credential. |
 | `GET /api/preview` | Public browser flow | `token`, optional `locale` default `id` | Valid: 307 redirect to locale path and enable Draft Mode/cookies; invalid: 401 JSON `INVALID_PREVIEW_TOKEN`. |
 | `GET /api/preview/exit` | Public browser flow | optional locale, invalid locale falls back `id` | 307 redirect and disable Draft Mode; delete preview token cookie. |
@@ -952,8 +956,8 @@ Route handler yang tidak mengekspor method yang diminta memakai respons framewor
 - Single logout mengharuskan Bearer dan refresh token terkait user. Ia mencabut target beserta penerus. Access+refresh pasangan lama yang sudah dirotasi hanya boleh menyelesaikan logout keluarga itu; pasangan itu tidak dapat mengakses endpoint biasa.
 - Logout-all mencabut seluruh sesi. Ganti password mempertahankan sesi saat ini dan mencabut sesi lain. Reset password mencabut semua sesi serta reset token aktif. Perubahan role/status user juga mencabut sesi user; disable menginvalidasi reset credential aktif.
 - Email salah dan password salah sama-sama `401 INVALID_CREDENTIALS`. Akun disabled memberi `403 ACCOUNT_DISABLED`; invited belum dapat login/akses protected API.
-- Forgot password merespons `202 {accepted:true}` untuk email dikenal maupun tidak dikenal. Reset link berlaku 1 jam, single-use; maksimum 3 token reset per jam per user. Invite berlaku 72 jam dan single-use. Resend mengganti token invite terdahulu untuk akun invited.
-- Password baru 12–128 karakter dan tidak boleh sama dengan email pada perubahan/reset/accept invite. Hash baru memakai bcrypt atas prehash SHA-256 ber-domain; hash bcrypt legacy tetap dapat diverifikasi dan tetap memiliki batas historis 72 byte sampai password diganti.
+- Forgot password merespons `202 {accepted:true}` untuk email dikenal maupun tidak dikenal. Reset link berlaku 1 jam, single-use; maksimum 3 token reset per jam per user.
+- Password baru 6 hingga 64 karakter Unicode dan tidak boleh sama dengan email untuk pembuatan, perubahan, atau reset. Hash baru memakai bcrypt atas prehash SHA-256 ber-domain; hash bcrypt legacy tetap dapat diverifikasi dan tetap memiliki batas historis 72 byte sampai password diganti.
 - Login limiter saat ini lima kegagalan per email normalisasi lowercase/trim dalam window 15 menit; request berikutnya menerima 429 dan `Retry-After`. Limiter process-local, bukan per IP, bukan distributed.
 
 API autentikasi v1 mengembalikan pasangan token untuk klien Bearer. Browser CMS mengakses BFF same-origin dengan cookie sesi HttpOnly. BFF memeriksa sesi dan membuat Bearer internal untuk setiap permintaan. Kredensial browser tidak dicatat atau disimpan dalam localStorage.
@@ -1011,7 +1015,7 @@ Settings PUT harus mengirim object lengkap:
 
 `whatsappNumber` 8–15 digit; phone nonempty; email valid; platform salah satu instagram/linkedin/youtube/tiktok/facebook/x; social URL HTTPS; dua localized CTA text nonempty. Settings shared kecuali prefilled text locale. PUT admin-only, immediate, no draft/history.
 
-User create `{name,email,role}` membuat akun `invited` dan mengembalikan `201` dengan data pengguna. Resend mengganti token akun `invited` dan mengembalikan `200` dengan `{user,inviteExpiresAt}`. Kedua respons menyertakan `meta.delivery`: `{status:"accepted"}` saat Resend mengembalikan ID email yang valid, atau `{status:"failed",reason}` jika pengajuan gagal. Kode `reason`: `resend_config`, `sender_config`, `site_url_config`, `connection`, `authentication`, `sender_unverified`, `testing_recipient`, `rate_limit`, `quota`, `unavailable`, dan `rejected`. Akun tetap `invited` dan dapat menggunakan resend setelah masalah diperbaiki. Status penerimaan di kotak masuk diperiksa terpisah. User PATCH subset `{name?,role?,status?}`; status hanya `active|disabled`; minimal satu field. Self role/status change ditolak. Invite belum diterima tidak dapat dipaksa active lewat PATCH. Minimal satu active admin dijaga dalam concurrent update. Tidak ada DELETE user.
+User create `{name,email,role,password}` membuat akun `active` dan mengembalikan `201` dengan data pengguna tanpa kredensial. Pendaftaran tidak membuat token atau mengirim email. Batas unik database menangani email duplikat termasuk request bersamaan. User PATCH menerima `{name?,role?,status?}` dengan minimal satu field dan status `active|disabled`. Admin tidak dapat mengubah peran atau status sendiri. Minimal satu admin aktif dijaga dalam transaksi. Reset password admin hanya berlaku untuk pengguna lain dan mempertahankan peran serta status akun. Tidak ada DELETE user.
 
 ## 11. Reorder, publication side effects, dan visibility
 
@@ -1045,7 +1049,7 @@ Delete requires admin. Service, project, gallery, client, draft/published/histor
 | Trusted proxy/IP rate limiting | Not implemented; do not trust forwarded headers from arbitrary clients. | High production hardening; configure known proxy chain first. |
 | Legacy bcrypt >72-byte behavior | Existing bcrypt hashes remain verifiable with historical truncation until password replacement; new hashes prehash full password. | Medium, user migration/password reset plan. |
 | Multi-instance verification | DB-backed row/table locks are implemented; deployment-level multi-process load test not done. | High before horizontal scale. |
-| Production mail | Direct Resend submission is covered by isolated tests with mocked provider responses. Live inbox verification requires a configured sender and an approved recipient. | Verify before production invitation and password recovery use. |
+| Production mail | Direct Resend submission is covered by isolated tests with mocked provider responses. Live inbox verification requires a configured sender and an approved recipient. | Verify before production password recovery use. |
 | Docker/Linux seed | Windows runner verified; Linux/container behavior not verified in acceptance. | Medium before choosing that deployment path. |
 | Media storage persistence | Local managed directory; deployment requires persistent shared volume/object storage strategy. | High production prerequisite. |
 | Filesystem crash recovery | File cleanup is post-commit/retry-based; crash can leave orphan files; reconcile only generated managed names after stopping writes. | Medium operational runbook/monitoring. |

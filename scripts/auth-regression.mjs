@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { SignJWT } from "jose";
@@ -36,9 +36,9 @@ async function authRegression({ db, request, origin, token, mail, webhookState, 
   const logoutAll = (credentials) => post(auth + "/logout-all", undefined, credentials.accessToken);
   const forgot = (email) => post(auth + "/forgot-password", { email });
   const reset = (token, newPassword) => post(auth + "/reset-password", { token, newPassword });
-  const accept = (token, password) => post(auth + "/accept-invite", { token, password });
-  const invite = async (email, role = "editor") =>
-    expect(await post(users, { email, name: "Auth regression account", role }, token), 201);
+  const createUser = async (email, value, role = "editor") =>
+    expect(await post(users, { email, name: "Auth regression account", role, password: value }, token), 201);
+  const adminReset = (id, newPassword, bearer = token) => post(users + "/" + id + "/reset-password", { newPassword }, bearer);
   const mailToken = (email, path) => {
     const latest = mail.findLast((message) => message.to === email && message.text.includes(path + "?"));
     assert.ok(latest, "Expected loopback mail");
@@ -72,80 +72,64 @@ async function authRegression({ db, request, origin, token, mail, webhookState, 
   expect(await login("missing@example.invalid", password()), 401, "INVALID_CREDENTIALS");
 
   const email = "auth-editor@example.invalid";
-  const pendingEmail = "mail-recovery@example.invalid";
-  webhookState.mailFailure = { statusCode: 401, name: "invalid_api_key", message: "Invalid fixture key" };
-  const creation = await post(users, { email: pendingEmail, name: "Mail <fixture> & test", role: "editor" }, token);
-  const pending = expect(creation, 201);
-  assert.deepEqual(creation.body.meta.delivery, { status: "failed", reason: "authentication" });
-  assert.equal(pending.status, "invited");
-  expect(await post(users, { email: pendingEmail, name: "Duplicate fixture", role: "editor" }, token), 409, "EMAIL_EXISTS");
-  for (const [failure, reason] of [
-    [{ statusCode: 403, name: "validation_error", message: "The fixture domain is not verified." }, "sender_unverified"],
-    [{ statusCode: 403, name: "validation_error", message: "You can only send testing emails to your own email address." }, "testing_recipient"],
-    [{ statusCode: 422, name: "validation_error", message: "Fixture request rejected." }, "rejected"],
-    [{ statusCode: 429, name: "rate_limit_exceeded", message: "Too many requests." }, "rate_limit"],
-    [{ statusCode: 429, name: "daily_quota_exceeded", message: "Quota exceeded." }, "quota"],
-    [{ statusCode: 503, name: "service_unavailable", message: "Service unavailable." }, "unavailable"],
-    ["disconnect", "connection"],
-    ["missing-id", "rejected"],
-  ]) {
-    webhookState.mailFailure = failure;
-    const resend = await post(users + "/" + pending.id + "/resend-invite", undefined, token);
-    assert.equal(expect(resend, 200).user.id, pending.id);
-    assert.deepEqual(resend.body.meta.delivery, { status: "failed", reason });
+  const original = "editor";
+  const createBody = { email, name: "Auth fixture", role: "editor", password: original };
+  expect(await post(users, createBody), 401, "UNAUTHORIZED");
+  for (const changes of [{email:"invalid"}, {role:"owner"}, {password:"12345"}, {password:"😀".repeat(65)}, {password:undefined}]) {
+    expect(await post(users, { ...createBody, ...changes }, token), 422, "VALIDATION_ERROR");
   }
-  const recovery = await post(users + "/" + pending.id + "/resend-invite", undefined, token);
-  assert.equal(expect(recovery, 200).user.id, pending.id);
-  assert.deepEqual(recovery.body.meta.delivery, { status: "accepted" });
-  assert.equal(await db.user.count({ where: { email: pendingEmail } }), 1);
-  const recoveredPassword = password();
-  const delivered = mailToken(pendingEmail, "/accept-invite");
-  const resendMail = mail.findLast(message => message.to === pendingEmail);
-  assert.equal(resendMail.from, "TERANG <fixture@example.invalid>");
-  assert.equal(resendMail.subject, "Undangan baru TERANG CMS");
-  assert.ok(resendMail.html.includes("Mail &lt;fixture&gt; &amp; test"));
-  assert.ok(resendMail.text.includes("72 jam"));
-  expect(await accept(delivered, recoveredPassword), 200);
-  expect(await accept(delivered, recoveredPassword), 400, "INVALID_TOKEN");
-  await loginOk(pendingEmail, recoveredPassword);
-  webhookState.mailFailure = { statusCode: 503, name: "service_unavailable", message: "Service unavailable." };
-  assert.deepEqual(expect(await forgot(pendingEmail), 202), expect(await forgot("mail-unknown@example.invalid"), 202));
-  expect(await forgot(pendingEmail), 202);
-  assert.ok(mail.findLast(message => message.to === pendingEmail).text.includes("Abaikan email ini"));
-  expect(await reset(mailToken(pendingEmail, "/reset-password"), password()), 200);
-  console.log("PASS rejected invite remains recoverable, duplicate prevention, resend delivery results and generic reset failure");
-
-  const editor = await invite(email);
-  const firstInvite = mailToken(email, "/accept-invite");
-  let record = await db.user.findUniqueOrThrow({ where: { id: editor.id } });
-  assert.equal(record.status, "invited");
-  assert.ok(record.inviteTokenHash === hash(firstInvite) && record.passwordHash === null);
-  const link = new URL(mail.findLast(message => message.to === email).text.match(/https?:\/\/\S+/)[0]);
-  assert.equal(link.origin, origin);
-  assert.equal(link.pathname, "/cms/accept-invite");
-  assert.equal((await fetch(link, { signal: AbortSignal.timeout(30_000) })).ok, true, "The invitation page should be reachable");
-  expect(await accept(password(), password()), 400, "INVALID_TOKEN");
-  await db.user.update({ where: { id: editor.id }, data: { inviteExpiresAt: new Date(0) } });
-  expect(await accept(firstInvite, password()), 400, "INVALID_TOKEN");
-  expect(await login(email, password()), 401, "INVALID_CREDENTIALS");
-  expect(await patch(users + "/" + editor.id, { status: "active" }, token), 409, "CONFLICT");
-  expect(await post(users + "/" + editor.id + "/resend-invite", undefined, token), 200);
-  const latestInvite = mailToken(email, "/accept-invite");
-  expect(await accept(firstInvite, password()), 400, "INVALID_TOKEN");
-  const original = password();
-  const editorLogin = expect(await accept(latestInvite, original), 200);
-  expect(await accept(latestInvite, original), 400, "INVALID_TOKEN");
-  expect(await post(users + "/" + editor.id + "/resend-invite", undefined, token), 409, "CONFLICT");
+  const concurrent = await Promise.all([post(users, createBody, token), post(users, {...createBody,email:email.toUpperCase()}, token)]);
+  assert.deepEqual(statuses(concurrent), [201,409]);
+  const editor = expect(concurrent.find(response=>response.status===201), 201);
+  expect(concurrent.find(response=>response.status===409), 409, "EMAIL_EXISTS");
+  assert.equal(editor.status, "active");
+  assert.ok(!Object.keys(editor).some(key=>/password|token/i.test(key)));
+  const record = await db.user.findUniqueOrThrow({ where: { id: editor.id } });
+  assert.equal(record.inviteTokenHash, null);
+  assert.equal(record.inviteExpiresAt, null);
+  assert.equal(await db.user.count({ where: { email } }), 1);
+  assert.equal(mail.length, 0);
+  assert.equal((await fetch(origin + "/cms/accept-invite", { redirect: "manual" })).headers.get("location"), "/cms/login");
+  expect(await post(auth + "/accept-invite", { token: password(), password: original }), 410, "INVITATION_RETIRED");
+  expect(await post(users + "/" + editor.id + "/resend-invite", undefined, token), 410, "INVITATION_RETIRED");
+  const editorLogin = await loginOk(email, original);
   expect(await request(users, { token: editorLogin.accessToken }), 403, "FORBIDDEN");
+  expect(await post(users, { ...createBody, email: "forbidden@example.invalid" }, editorLogin.accessToken), 403, "FORBIDDEN");
   expect(await patch(users + "/" + editor.id, { role: "admin" }, editorLogin.accessToken), 403, "FORBIDDEN");
   for (const body of [{ role: "editor" }, { status: "disabled" }]) {
     const admin = expect(await me(token), 200);
     expect(await patch(users + "/" + admin.id, body, token), 403, "CANNOT_MODIFY_SELF");
+    expect(await adminReset(admin.id, original), 403, "CANNOT_MODIFY_SELF");
   }
-  record = await db.user.findUniqueOrThrow({ where: { id: editor.id } });
-  assert.equal(record.status, "active");
-  assert.equal(record.inviteTokenHash, null);
   assert.equal(editorLogin.expiresIn, 900);
+  console.log("PASS direct creation, normalized duplicate protection, immediate login and retired invite routes");
+
+  const resetEmail = "admin-reset-fixture@example.invalid";
+  const oldManual = password();
+  const resetTarget = await createUser(resetEmail, oldManual);
+  const resetSession = await loginOk(resetEmail, oldManual);
+  const resetPeer = await loginOk(resetEmail, oldManual);
+  expect(await adminReset(resetTarget.id, "12345"), 422, "VALIDATION_ERROR");
+  expect(await adminReset(resetTarget.id, "secure", editorLogin.accessToken), 403, "FORBIDDEN");
+  webhookState.mailFailure = { statusCode: 503, name: "service_unavailable", message: "Service unavailable." };
+  assert.deepEqual(expect(await forgot(resetEmail), 202), expect(await forgot("mail-unknown@example.invalid"), 202));
+  expect(await forgot(resetEmail), 202);
+  const outstanding = mailToken(resetEmail, "/reset-password");
+  assert.ok(mail.findLast(message => message.to === resetEmail).text.includes("Abaikan email ini"));
+  assert.equal(new URL(mail.findLast(message => message.to === resetEmail).text.match(/https?:\/\/\S+/)[0]).origin, origin);
+  const mailCount = mail.length;
+  assert.deepEqual(expect(await adminReset(resetTarget.id, "manual"), 200), { reset: true });
+  assert.equal(mail.length, mailCount);
+  await revoked(resetSession);
+  await revoked(resetPeer);
+  expect(await reset(outstanding, password()), 400, "INVALID_TOKEN");
+  expect(await login(resetEmail, oldManual), 401, "INVALID_CREDENTIALS");
+  await loginOk(resetEmail, "manual");
+  expect(await patch(users + "/" + resetTarget.id, { status: "disabled" }, token), 200);
+  expect(await adminReset(resetTarget.id, "still disabled"), 200);
+  expect(await login(resetEmail, "still disabled"), 403, "ACCOUNT_DISABLED");
+  await loginOk(email, original);
+  console.log("PASS admin reset revokes sessions, invalidates recovery tokens and preserves disabled status");
 
   const expired = await new SignJWT({ sub: editor.id, sid: (await session(editorLogin)).id, type: "access" })
     .setProtectedHeader({ alg: "HS256" }).setExpirationTime(Math.floor(Date.now() / 1000) - 60)
@@ -155,7 +139,7 @@ async function authRegression({ db, request, origin, token, mail, webhookState, 
   await db.session.update({ where: { id: (await session(expiredRefresh)).id }, data: { expiresAt: new Date(0) } });
   expect(await refresh(expiredRefresh), 401, "INVALID_REFRESH_TOKEN");
   expect(await refresh({ refreshToken: password() }), 401, "INVALID_REFRESH_TOKEN");
-  console.log("PASS active login, access validation, invitation resend and activation, role and self restrictions");
+  console.log("PASS active login, access validation, role and self restrictions");
 
   // Construct an invited-account fixture with credentials to verify both gates independently.
   const inactive = await loginOk(email, original);
@@ -164,7 +148,7 @@ async function authRegression({ db, request, origin, token, mail, webhookState, 
   expect(await refresh(inactive), 401, "INVALID_REFRESH_TOKEN");
   await db.user.update({ where: { id: editor.id }, data: { status: "active" } });
   expect(await patch(users + "/" + editor.id, { status: "disabled" }, token), 200);
-  expect(await post(users + "/" + editor.id + "/resend-invite", undefined, token), 409, "CONFLICT");
+  expect(await post(users + "/" + editor.id + "/resend-invite", undefined, token), 410, "INVITATION_RETIRED");
   await revoked(inactive);
   expect(await refresh(inactive), 403, "ACCOUNT_DISABLED");
   expect(await login(email, original), 403, "ACCOUNT_DISABLED");
@@ -252,13 +236,13 @@ async function authRegression({ db, request, origin, token, mail, webhookState, 
   await db.user.update({ where: { id: editor.id }, data: { passwordHash: legacy } });
   const legacyLogin = await loginOk(email, original);
   const peer = await loginOk(email, original);
-  const long = "a".repeat(72) + password();
+  const long = "😀".repeat(63) + "a";
   expect(await patch(auth + "/password", { currentPassword: "wrong", newPassword: long }, legacyLogin.accessToken),
     422, "VALIDATION_ERROR");
   expect(await patch(auth + "/password", { currentPassword: original, newPassword: long }, legacyLogin.accessToken), 200);
   expect(await me(legacyLogin.accessToken), 200);
   await revoked(peer);
-  expect(await login(email, long.slice(0, 72) + "another suffix"), 401, "INVALID_CREDENTIALS");
+  expect(await login(email,  "😀".repeat(63) + "b"), 401, "INVALID_CREDENTIALS");
   await loginOk(email, long);
   assert.ok((await db.user.findUniqueOrThrow({ where: { id: editor.id } })).passwordHash.startsWith("bcrypt-sha256:"));
   console.log("PASS legacy password compatibility, password change revocation, and long-password differentiation");
@@ -275,8 +259,7 @@ async function authRegression({ db, request, origin, token, mail, webhookState, 
   expect(await reset(password(), password()), 400, "INVALID_TOKEN");
 
   const quotaEmail = "auth-quota@example.invalid";
-  const quotaUser = await invite(quotaEmail);
-  expect(await accept(mailToken(quotaEmail, "/accept-invite"), password()), 200);
+  const quotaUser = await createUser(quotaEmail, password());
   const quotaRequests = await Promise.all(Array.from({ length: 8 }, () => forgot(quotaEmail)));
   for (const response of quotaRequests) assert.deepEqual(expect(response, 202), unknownResponse);
   assert.equal(await db.passwordResetToken.count({ where: { userId: quotaUser.id } }), 3);
@@ -300,28 +283,19 @@ async function authRegression({ db, request, origin, token, mail, webhookState, 
     await db.$executeRawUnsafe('DROP TRIGGER auth_regression_fail ON "User"');
     await db.$executeRawUnsafe("DROP FUNCTION auth_regression_fail()");
   }
-  expect(await reset(rollbackToken, password()), 200);
+  expect(await reset(rollbackToken, "12345"), 422, "VALIDATION_ERROR");
+  expect(await reset(rollbackToken, "abcdef"), 200);
+  await loginOk(email, "abcdef");
+  await logoutAll(await loginOk(email, "abcdef"));
   expect(await reset(rollbackToken, password()), 400, "INVALID_TOKEN");
   assert.equal(await live(editor.id), 0);
   console.log("PASS reset expiration, enumeration response, concurrent quota, rollback and sequential reuse");
 
   for (let index = 0; index < iterations; index++) {
     const email = `auth-claim-${index}@example.invalid`;
-    const user = await invite(email);
-    const invitation = mailToken(email, "/accept-invite");
-    const choices = [password(), password()];
-    const activations = await paired(index, () => accept(invitation, choices[0]), () => accept(invitation, choices[1]));
-    assert.deepEqual(statuses(activations), [200, 400]);
-    const winner = activations.findIndex(({ status }) => status === 200);
-    const activated = expect(activations[winner], 200);
-    expect(activations[1 - winner], 400, "INVALID_TOKEN");
-    assert.equal(await live(user.id), 1);
-    const state = await db.user.findUniqueOrThrow({ where: { id: user.id } });
-    assert.equal(state.status, "active");
-    assert.equal(state.inviteTokenHash, null);
-    assert.equal(state.inviteExpiresAt, null);
-    expect(await me(activated.accessToken), 200);
-
+    const original = password();
+    const user = await createUser(email, original);
+    const activated = await loginOk(email, original);
     expect(await forgot(email), 202);
     const recovery = mailToken(email, "/reset-password");
     const resetChoices = [password(), password()];
@@ -333,39 +307,19 @@ async function authRegression({ db, request, origin, token, mail, webhookState, 
     expect(await refresh(activated), 401, "INVALID_REFRESH_TOKEN");
     assert.equal(await live(user.id), 0);
     assert.ok((await db.passwordResetToken.findUniqueOrThrow({ where: { tokenHash: hash(recovery) } })).usedAt);
-    expect(await login(email, choices[winner]), 401, "INVALID_CREDENTIALS");
+    expect(await login(email, original), 401, "INVALID_CREDENTIALS");
     expect(await login(email, resetChoices[1 - resetWinner]), 401, "INVALID_CREDENTIALS");
     await loginOk(email, resetChoices[resetWinner]);
   }
-  console.log("PASS concurrent invitation acceptance and concurrent reset claims (10 each)");
-
-  let resendWins = 0;
-  for (let index = 0; index < iterations; index++) {
-    const email = `auth-resend-${index}@example.invalid`;
-    const user = await invite(email);
-    const prior = mailToken(email, "/accept-invite");
-    const value = password();
-    const [activation, resend] = await paired(index, () => accept(prior, value),
-      () => post(users + "/" + user.id + "/resend-invite", undefined, token));
-    if (resend.status === 200) {
-      resendWins++;
-      expect(activation, 400, "INVALID_TOKEN");
-      expect(await accept(mailToken(email, "/accept-invite"), value), 200);
-    } else {
-      expect(resend, 409, "CONFLICT");
-      expect(activation, 200);
-    }
-    const state = await db.user.findUniqueOrThrow({ where: { id: user.id } });
-    assert.equal(state.status, "active");
-    assert.equal(state.inviteTokenHash, null);
-    assert.equal(await live(user.id), 1);
-  }
-  console.log(`PASS resend versus invitation acceptance (10, ${resendWins} resends won first)`);
+  console.log("PASS concurrent single-use reset claims");
 
   const peerEmail = "auth-admin-peer@example.invalid";
-  const peerAdmin = await invite(peerEmail, "admin");
-  const peerPassword = password();
-  expect(await accept(mailToken(peerEmail, "/accept-invite"), peerPassword), 200);
+  const peerOriginal = password();
+  const peerAdmin = await createUser(peerEmail, peerOriginal, "admin");
+  const peerSession = await loginOk(peerEmail, peerOriginal);
+  const peerPassword = "admin pass";
+  expect(await patch(auth + "/password", { currentPassword: peerOriginal, newPassword: peerPassword }, peerSession.accessToken), 200);
+  expect(await me(peerSession.accessToken), 200);
   const rootAdmin = expect(await me(token), 200);
   const activeAdmins = () => db.user.count({ where: { role: "admin", status: "active" } });
   let rootWins = 0;

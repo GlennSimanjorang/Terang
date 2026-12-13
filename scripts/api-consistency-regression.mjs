@@ -74,6 +74,20 @@ async function regression({ db, request, token, authSecret }) {
     name: "API consistency editor", email: "api-editor@example.invalid", role: "editor", status: "active",
     passwordHash: await bcrypt.hash(editorPassword, 4),
   } });
+  const inactive = await db.user.create({ data: {
+    name: "Studio 100% editor", email: "studio-inactive@example.invalid", role: "editor", status: "disabled",
+  } });
+  const activeCount = await db.user.count({ where: { status: "active" } });
+  const totalCount = await db.user.count();
+  const nameMatch = expect(await request(prefix + "?q=CONSISTENCY&role=editor&status=active&summary=1&limit=1", { token }), 200);
+  assert.deepEqual(nameMatch.data.map(({ id }) => id), [editor.id]);
+  assert.deepEqual(nameMatch.meta.summary, { total: totalCount, active: activeCount, inactive: totalCount - activeCount });
+  const emailMatch = expect(await request(prefix + "?q=STUDIO-INACTIVE&role=editor&status=inactive", { token }), 200);
+  assert.deepEqual(emailMatch.data.map(({ id }) => id), [inactive.id]);
+  const literalMatch = expect(await request(prefix + "?q=%25", { token }), 200);
+  assert.deepEqual(literalMatch.data.map(({ id }) => id), [inactive.id]);
+  expectField(await request(prefix + "?q=a&q=b", { token }), "q");
+  console.log("PASS case-insensitive user search, literal wildcard handling, combined filters and unfiltered summary");
   const editorLogin = expect(await request("/api/v1/auth/login", {
     method: "POST", body: { email: editor.email, password: editorPassword },
   }), 200);

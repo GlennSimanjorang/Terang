@@ -8,7 +8,6 @@ export { hashPassword, verifyPassword } from "@/lib/server/password";
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 export const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export const INVITE_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
 export const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 
 export type PublicUser = {
@@ -225,6 +224,13 @@ export async function requireRole(request: Request, roles: Array<"admin" | "edit
     throw new ApiError(403, "FORBIDDEN", "Peran Anda tidak punya izin untuk aksi ini.");
   }
   return context;
+}
+
+export async function requireActiveAdmin(userId: string, sessionId: string, db: Prisma.TransactionClient) {
+  const { user } = await requireActiveSession(userId, sessionId, db);
+  if (user.role !== "admin") {
+    throw new ApiError(403, "FORBIDDEN", "Peran Anda tidak punya izin untuk aksi ini.");
+  }
 }
 
 export async function lockUsers(db: Prisma.TransactionClient, ...userIds: string[]) {

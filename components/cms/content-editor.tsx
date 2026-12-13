@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { api, CmsError, Empty, Feedback, LanguageTabs, Loading, Modal, useConfirm, useLanguage, useUnsaved } from "./core";
+import { api, CmsError, Feedback, LanguageTabs, Modal, PendingButton, publicationLabels, useConfirm, useLanguage, useToast, useUnsaved, pageDescriptions } from "./core";
+import { EditorSkeleton, SeoSkeleton } from "./skeleton";
+import { LoadError, retryableLoad, WorkspaceState } from "./workspace-state";
 import type { Locale } from "./core";
 import { MediaField } from "./media";
 import { sectionSpecs, sectionDetails } from "./content-sections";
@@ -21,7 +23,7 @@ export function ContentOverview() {
         <div>
           {/* <p className="cms-content-eyebrow">{t("Manajemen konten", "Content management")}</p> */}
           <h1>{t("Konten halaman", "Page Content")}</h1>
-          <p>{t("Kelola setiap bagian dari website TERANG.", "Manage each section of the TERANG website.")}</p>
+          <p>{t(...pageDescriptions.content)}</p>
         </div>
       </header>
       <section aria-labelledby="cms-section-list">
@@ -49,10 +51,15 @@ export function ContentEditor({ initial, seo }: { initial: string; seo?: { host?
   const [snapshots, setSnapshots] = useState<Partial<Record<Locale, Content>>>({});
   const [edits, setEdits] = useState<Partial<Record<Locale, Obj>>>({});
   const [error, setError] = useState<unknown>();
-  const [success, setSuccess] = useState("");
+  const [loadError, setLoadError] = useState<unknown>();
+  const notify = useToast();
+  const [refreshErrors, setRefreshErrors] = useState<Partial<Record<Locale, { reason: unknown }>>>({});
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshLock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [operation, setOperation] = useState<"save" | "publish" | "discard" | "restore">();
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<unknown>();
   const [retry, setRetry] = useState(0);
   const [history, setHistory] = useState<Version[]>();
   const [revision, setRevision] = useState(0);
@@ -60,8 +67,11 @@ export function ContentEditor({ initial, seo }: { initial: string; seo?: { host?
   const focusedError = useRef<unknown>(null);
   const operationLock = useRef(false);
   const historyRequest = useRef<AbortController>(null);
+  const historyLauncher = useRef<HTMLButtonElement>(null);
   const { confirm, confirmDestructive, confirmation } = useConfirm();
   const snapshot = snapshots[locale];
+  const refreshError = refreshErrors[locale];
+  const available = snapshot && (!refreshError || retryableLoad(refreshError.reason));
   const editsForLocale = edits[locale];
   const draft = { ...snapshot?.draft, ...editsForLocale };
   const path = "admin/content/" + locale;
@@ -72,7 +82,9 @@ export function ContentEditor({ initial, seo }: { initial: string; seo?: { host?
   useEffect(() => {
     if (snapshot) return;
     const controller = new AbortController();
-    void api<Content>(path, "GET", undefined, controller.signal).then(result => setSnapshots(value => ({ ...value, [locale]: result.data }))).catch(reason => { if (!controller.signal.aborted) setError(reason); });
+    void api<Content>(path, "GET", undefined, controller.signal).then(result => {
+      if (!controller.signal.aborted) setSnapshots(value => ({ ...value, [locale]: result.data }));
+    }).catch(reason => { if (!controller.signal.aborted) setLoadError(reason); });
     return () => controller.abort();
   }, [locale, path, retry, snapshot]);
 
@@ -98,56 +110,70 @@ export function ContentEditor({ initial, seo }: { initial: string; seo?: { host?
 
   function update(key: string, value: unknown) { setEdits(previous => ({ ...previous, [locale]: { ...previous[locale], [key]: value } })); }
   async function load() {
-    const result = await api<Content>(path);
+    const result = await api<Content>(path, "GET", undefined, AbortSignal.timeout(30_000));
     setSnapshots(previous => ({ ...previous, [locale]: result.data }));
   }
+  async function refresh() {
+    if (refreshLock.current) return;
+    refreshLock.current = true;
+    setRefreshing(true);
+    try {
+      await load();
+      setRefreshErrors(previous => ({ ...previous, [locale]: undefined }));
+    } catch (reason) {
+      setRefreshErrors(previous => ({ ...previous, [locale]: { reason } }));
+    } finally {
+      refreshLock.current = false;
+      setRefreshing(false);
+    }
+  }
   async function action(kind: "save" | "publish" | "discard" | "restore", version?: number) {
-    if (!snapshot || operationLock.current) return;
+    if (!snapshot || operationLock.current || refreshLock.current || refreshError) return;
     operationLock.current = true;
-    setOperation(kind); setBusy(true); setError(undefined); setSuccess("");
+    setOperation(kind); setBusy(true); setError(undefined);
     const baseVersion = snapshot.status.draftVersion;
-    let discarded = false;
     try {
       if (kind === "save") await api(path, "PATCH", { baseVersion, content: editsForLocale });
       if (kind === "publish") await api(path + "/publish", "POST", { baseVersion });
       if (kind === "discard") {
         await api(path + "/draft?baseVersion=" + baseVersion, "DELETE");
-        discarded = true;
       }
       if (kind === "restore") await api(path + "/versions/" + version + "/restore", "POST", { baseVersion });
       if (kind !== "publish") setEdits(previous => ({ ...previous, [locale]: {} }));
       setRevision(value => value + 1);
-      await load();
       setHistory(undefined);
-      setSuccess(kind === "publish" ? t("Locale diterbitkan.", "Locale published.") : t("Draf diperbarui.", "Draft updated."));
+      notify(kind === "publish" ? t(...publicationLabels.success) : t("Draf diperbarui.", "Draft updated."));
+      void refresh();
     } catch (reason) {
-      setError(reason);
+      if (kind === "save" || (reason instanceof CmsError && reason.code === "VERSION_CONFLICT")) setError(reason);
       const field = firstIssuePath(reason)?.split(/[.[]/)[0];
       if (!seo && field) {
         const owner = ["language", "homeLabel", "headerCta"].includes(field) ? "navigation" : field;
         if (sectionDetails[owner]) setSection(owner);
       }
-      if (kind === "discard" && !discarded) throw reason;
+      if (kind !== "save") throw reason;
     } finally { setBusy(false); setOperation(undefined); operationLock.current = false; }
   }
 
   function changeLocale(value: Locale) {
-    if (busy || locale === value) return;
+    if (busy || refreshing || locale === value) return;
     historyRequest.current?.abort();
     historyRequest.current = null;
-    setHistoryLoading(false); setLocale(value); setHistory(undefined); setError(undefined); setSuccess("");
+    setHistoryLoading(false); setHistoryError(undefined); setLocale(value); setHistory(undefined); setError(undefined); setLoadError(undefined);
   }
 
-  async function openHistory() {
+  async function openHistory(launcher?: HTMLButtonElement) {
     if (historyRequest.current) return;
+    if (launcher) historyLauncher.current = launcher;
     const controller = new AbortController();
     historyRequest.current = controller;
     setHistoryLoading(true);
+    setHistoryError(undefined);
     try {
       const result = await api<Version[]>(path + "/versions", "GET", undefined, controller.signal);
       if (!controller.signal.aborted) setHistory(result.data);
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason);
+      if (!controller.signal.aborted) setHistoryError(reason);
     } finally {
       if (historyRequest.current === controller) { setHistoryLoading(false); historyRequest.current = null; }
     }
@@ -156,13 +182,14 @@ export function ContentEditor({ initial, seo }: { initial: string; seo?: { host?
   const localDirty = Boolean(editsForLocale && Object.keys(editsForLocale).length);
   const selected = record(draft[spec.key]);
   const conflict = error instanceof CmsError && error.code === "VERSION_CONFLICT";
-  const saveDisabled = !localDirty || busy || conflict;
-  const publishDisabled = !snapshot || localDirty || busy || !snapshot.status.hasUnpublishedChanges || conflict;
+  const editorLocked = busy || refreshing || !!refreshError;
+  const saveDisabled = !localDirty || editorLocked || conflict;
+  const publishDisabled = !snapshot || localDirty || editorLocked || !snapshot.status.hasUnpublishedChanges || conflict;
   const localeCode = locale.toUpperCase();
   const languageName = locale === "id" ? t("Bahasa Indonesia", "Indonesian") : t("Bahasa Inggris", "English");
 
   function publish() {
-    confirm(t("Terbitkan seluruh konten " + localeCode + "?", "Publish all " + localeCode + " content?"), () => void action("publish"));
+    confirm(t("Terbitkan seluruh konten " + localeCode + "?", "Publish all " + localeCode + " content?"), () => action("publish"), t(...publicationLabels.publishing));
   }
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -177,48 +204,54 @@ export function ContentEditor({ initial, seo }: { initial: string; seo?: { host?
       label: t("Buang isian", "Discard edits"), record: { name: languageName },
     }, () => {
       setEdits(previous => ({ ...previous, [locale]: {} }));
-      setError(undefined); setSuccess("");
+      setError(undefined);
     })}>{t("Buang isian", "Discard edits")}</button>
-    : <button type="button" className={seo ? "cms-seo-destructive" : undefined} disabled={busy || conflict || !snapshot?.status.hasUnpublishedChanges}
+    : <button type="button" className={seo ? "cms-seo-destructive" : undefined} disabled={editorLocked || conflict || !snapshot?.status.hasUnpublishedChanges}
       onClick={() => confirmDestructive({
         title: t("Buang draf?", "Discard draft?"),
         description: t("Perubahan tersimpan yang belum terbit akan hilang. Draf bahasa ini akan dikembalikan ke versi terbit.", "Saved unpublished changes will be lost. This language’s draft will return to the published version."),
-        label: t("Buang draf", "Discard draft"), record: { name: languageName },
+        label: t("Buang draf", "Discard draft"), pendingLabel: t("Membuang…", "Discarding…"), record: { name: languageName },
       }, () => action("discard"))}>{t("Buang draf", "Discard draft")}</button>;
 
   const historyName = t("Riwayat versi", "Version history");
-  const historyButton = <button type="button" disabled={!snapshot || busy || historyLoading} onClick={() => void openHistory()}>
+  const historyButton = <PendingButton type="button" pending={historyLoading} pendingLabel={t("Memuat…", "Loading…")} disabled={!available || busy} onClick={event => void openHistory(event.currentTarget)}>
     <Icon path="M3 11a9 9 0 1 1 2 7m-2-7V5m0 6h6m3-4v5l3 2" size={17} />
-    {historyLoading ? t("Memuat riwayat…", "Loading history…") : historyName}
-  </button>;
+    {historyName}
+  </PendingButton>;
 
-  const historyDialog = history && <Modal title={historyName} close={() => setHistory(undefined)}>
+  const historyDialog = history && <Modal title={historyName} returnFocus={historyLauncher} close={() => setHistory(undefined)}>
     <div className="cms-content-history">
       <p>{languageName} · {t("Pulihkan versi terbit sebagai draf baru.", "Restore a published version as a new draft.")}</p>
       <Feedback error={error} />
     </div>
-    {history.length === 0 && <Empty />}
+    {history.length === 0 && <WorkspaceState kind="empty" compact title={t("Belum ada riwayat versi", "No version history yet")} />}
     {history.map(version => <div className="cms-content-history-row" key={version.version}>
       <span><strong>v{version.version}</strong> · <time dateTime={version.publishedAt}>{new Date(version.publishedAt).toLocaleString(uiLocale)}</time></span>
-      <button type="button" disabled={localDirty || busy || conflict} onClick={() => confirm(t("Pulihkan versi " + version.version + " ke draf?", "Restore version " + version.version + " to draft?"), () => void action("restore", version.version))}>{t("Pulihkan", "Restore")}</button>
+      <button type="button" disabled={localDirty || editorLocked || conflict} onClick={() => confirm(t("Pulihkan versi " + version.version + " ke draf?", "Restore version " + version.version + " to draft?"), () => action("restore", version.version), t("Memulihkan…", "Restoring…"))}>{t("Pulihkan", "Restore")}</button>
     </div>)}
   </Modal>;
 
   const notices = <>
-    <Feedback error={error} success={success} />
-    {conflict && <button type="button" disabled={busy} onClick={() => confirm(t("Muat versi terbaru? Isian Anda tetap tersedia. Periksa bagian yang berubah sebelum menyimpan lagi.", "Load the latest version? Your edits stay available. Review changed sections before saving again."), () => {
-      void api<Content>(path).then(result => {
-        const latest = result.data;
-        const next: Obj = {};
-        for (const [key, local] of Object.entries(editsForLocale ?? {})) next[key] = mergeLocalChanges(snapshot?.draft[key], local, latest.draft[key]);
-        setEdits(previous => ({ ...previous, [locale]: next }));
-        setSnapshots(previous => ({ ...previous, [locale]: latest }));
-        setError(undefined);
-      }).catch(setError);
-    })}>{t("Muat versi terbaru", "Load latest version")}</button>}
+    <Feedback error={error} />
+    {refreshError && <LoadError error={refreshError.reason} retained={!!available} compact={!!available} pending={refreshing}
+      title={t("Konten gagal dimuat", "Could not load content")}
+      refreshTitle={t("Konten gagal diperbarui", "Could not refresh content")} retry={() => void refresh()} />}
+    {Boolean(historyError) && <LoadError error={historyError} compact
+      title={t("Riwayat versi gagal dimuat", "Could not load version history")} retry={() => void openHistory()} />}
+    {conflict && <button type="button" disabled={busy} onClick={() => confirm(t("Muat versi terbaru? Isian Anda tetap tersedia. Periksa bagian yang berubah sebelum menyimpan lagi.", "Load the latest version? Your edits stay available. Review changed sections before saving again."), async () => {
+      const { data: latest } = await api<Content>(path, "GET", undefined, AbortSignal.timeout(30_000));
+      const next: Obj = {};
+      for (const [key, local] of Object.entries(editsForLocale ?? {})) next[key] = mergeLocalChanges(snapshot?.draft[key], local, latest.draft[key]);
+      setEdits(previous => ({ ...previous, [locale]: next }));
+      setSnapshots(previous => ({ ...previous, [locale]: latest }));
+      setError(undefined);
+    }, t("Memuat…", "Loading…"))}>{t("Muat versi terbaru", "Load latest version")}</button>}
   </>;
 
-  const unavailable = error ? <div><button type="button" onClick={() => { setError(undefined); setRetry(value => value + 1); }}>{t("Coba lagi", "Try again")}</button></div> : <Loading />;
+  const unavailable = refreshError ? null : loadError ? <LoadError error={loadError} compact={!seo}
+    title={seo ? t("SEO gagal dimuat", "Couldn’t load SEO") : t("Konten gagal dimuat", "Couldn’t load content")}
+    retry={() => { setLoadError(undefined); setRetry(value => value + 1); }} />
+    : seo ? <SeoSkeleton /> : <EditorSkeleton groupCount={sectionDetails[section].groups.length} />;
   const mediaIssue = fieldIssue(error, spec.key + ".imageMediaId");
   const mediaField = spec.media !== undefined && <div data-field-path={spec.key + ".imageMediaId"}>
     <MediaField label={t("Gambar", "Image")} value={selected.imageMediaId as string | null} folder={spec.media}
@@ -229,28 +262,29 @@ export function ContentEditor({ initial, seo }: { initial: string; seo?: { host?
   const detail = sectionDetails[section];
   const title = t(...spec.label);
   const status = operation === "save" ? t("Menyimpan draf…", "Saving draft…")
-    : operation === "publish" ? t("Menerbitkan konten…", "Publishing content…")
+    : operation === "publish" ? t(...publicationLabels.publishing)
     : operation ? t("Memperbarui draf…", "Updating draft…")
+    : refreshing ? t("Memuat konten terbaru…", "Loading the latest content…")
     : error ? t("Perlu ditinjau", "Needs attention")
     : localDirty ? t("Belum tersimpan", "Unsaved")
-    : snapshot?.status.hasUnpublishedChanges ? t("Draf belum terbit", "Unpublished draft")
-    : t("Sesuai versi terbit", "Matches published version");
+    : snapshot?.status.hasUnpublishedChanges ? t(...publicationLabels.draft)
+    : snapshot?.status.publishedAt ? t(...publicationLabels.published) : t("Belum terbit", "Unpublished");
 
   if (seo) return <div className="cms-seo">
     <header className="cms-gallery-page-head"><div><h1>SEO</h1>
-      <p>{t("Kelola visibilitas website TERANG di mesin pencari dan media sosial.", "Manage TERANG’s visibility in search engines and on social media.")}</p></div>
+      <p>{t(...pageDescriptions.seo)}</p></div>
     </header>
     <div className="cms-content-toolbar cms-seo-toolbar">
       <fieldset className="cms-content-language" disabled={busy}><LanguageTabs value={locale} onChange={changeLocale} /></fieldset>
-      {snapshot && <div className="cms-content-toolbar-status">
+      {available && <div className="cms-content-toolbar-status">
         <span className="cms-content-draft" data-attention={snapshot.status.hasUnpublishedChanges}>{snapshot.status.hasUnpublishedChanges
-          ? t("Draf belum terbit", "Unpublished draft") : t("Terbit", "Published")}</span>
-        <small>{t("Draf", "Draft")} v{snapshot.status.draftVersion} · {t("Terbit", "Published")} v{snapshot.status.publishedVersion}</small>
+          ? t(...publicationLabels.draft) : t(...publicationLabels.published)}</span>
+        <small>{t(...publicationLabels.draft)} v{snapshot.status.draftVersion} · {t(...publicationLabels.published)} v{snapshot.status.publishedVersion}</small>
       </div>}
       {historyButton}
     </div>
     <div className="cms-content-notices">{notices}</div>
-    {snapshot ? <SeoWorkspace data={selected} locale={locale} host={seo.host} error={error} busy={busy} panel={formPanel} submit={submit} status={status}
+    {available ? <SeoWorkspace data={selected} locale={locale} host={seo.host} error={error} busy={editorLocked} panel={formPanel} submit={submit} status={status}
       update={value => {
         if (JSON.stringify(value) !== JSON.stringify(record(snapshot.draft.seo))) update("seo", value);
         else setEdits(previous => {
@@ -261,8 +295,8 @@ export function ContentEditor({ initial, seo }: { initial: string; seo?: { host?
       }}
       actions={<>
         {discard}
-        <button type="submit" form="cms-content-form" disabled={saveDisabled}>{t("Simpan draf", "Save draft")}</button>
-        <button type="button" className="cms-primary" disabled={publishDisabled} onClick={publish}>{t("Terbitkan", "Publish")}</button>
+        <PendingButton type="submit" form="cms-content-form" disabled={saveDisabled} pending={operation === "save"} pendingLabel={t("Menyimpan…", "Saving…")}>{t("Simpan draf", "Save draft")}</PendingButton>
+        <PendingButton type="button" className="cms-primary" disabled={publishDisabled} pending={operation === "publish"} pendingLabel={t(...publicationLabels.publishing)} onClick={publish}>{t(...publicationLabels.publish)}</PendingButton>
       </>} /> : unavailable}
     {historyDialog}
     {confirmation}
@@ -281,21 +315,21 @@ export function ContentEditor({ initial, seo }: { initial: string; seo?: { host?
       <fieldset className="cms-content-language" disabled={busy}><LanguageTabs value={locale} onChange={changeLocale} /></fieldset>
     </div>
     <div className="cms-content-toolbar-status" aria-live="polite">
-      {snapshot && <><span className="cms-content-draft" data-attention={Boolean(error || localDirty || snapshot.status.hasUnpublishedChanges)}>
+      {available && <><span className="cms-content-draft" data-attention={Boolean(error || localDirty || snapshot.status.hasUnpublishedChanges)}>
         {status}
-      </span><small>{t("Draf", "Draft")} v{snapshot.status.draftVersion} · {t("Terbit", "Published")} v{snapshot.status.publishedVersion}</small></>}
+      </span><small>{t(...publicationLabels.draft)} v{snapshot.status.draftVersion} · {t(...publicationLabels.published)} v{snapshot.status.publishedVersion}</small></>}
     </div>
     <div className="cms-content-toolbar-actions">
-      <button type="submit" form="cms-content-form" disabled={saveDisabled}>{t("Simpan draf", "Save draft")}</button>
-      <button type="button" className="cms-primary" disabled={publishDisabled} onClick={publish}>{t("Terbitkan", "Publish")}</button>
+      <PendingButton type="submit" form="cms-content-form" disabled={saveDisabled} pending={operation === "save"} pendingLabel={t("Menyimpan…", "Saving…")}>{t("Simpan draf", "Save draft")}</PendingButton>
+      <PendingButton type="button" className="cms-primary" disabled={publishDisabled} pending={operation === "publish"} pendingLabel={t(...publicationLabels.publishing)} onClick={publish}>{t(...publicationLabels.publish)}</PendingButton>
       <small>{t("Publikasi mencakup semua bagian " + localeCode + ".", "Publishes all " + localeCode + " sections.")}</small>
     </div>
   </>;
 
-  const form = snapshot ? <section className="cms-content-form" id="cms-section-form-panel" ref={formPanel} aria-labelledby="cms-section-form-title">
+  const form = available ? <section className="cms-content-form" id="cms-section-form-panel" ref={formPanel} aria-labelledby="cms-section-form-title">
     <header><h2 id="cms-section-form-title">{t("Konten bagian", "Section content")}</h2><p>{languageName}</p></header>
     <form id="cms-content-form" onSubmit={submit} noValidate>
-      <fieldset className="cms-content-groups" disabled={busy} key={section + "-" + locale}>
+      <fieldset className="cms-content-groups" disabled={editorLocked} key={section + "-" + locale}>
         {detail.groups.map((group, index) => {
           const fields = group.source ? group.keys : spec.fields.filter(field => group.keys.includes(typeof field === "string" ? field : field.key));
           const source = group.source === "root" ? draft : group.source === "language" ? record(draft.language) : selected;

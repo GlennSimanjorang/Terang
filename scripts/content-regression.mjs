@@ -122,7 +122,7 @@ async function regression({ db, request, token, webhookState }) {
     locales.map(async (locale) => [locale, await historyOf(db, locale)]),
   ));
   const { events, rejected } = webhookState;
-  assert.equal(await db.media.count(), 20);
+  assert.equal(await db.media.count(), 24);
   const publicContent = async (locale) => expected(await request(`/api/v1/content?locale=${locale}`), 200);
   const changeLabel = async (locale, homeLabel) => {
     const row = await rowOf(db, locale);
@@ -152,7 +152,7 @@ async function regression({ db, request, token, webhookState }) {
     assert.deepEqual(events[eventIndex], { locale, version, valid: true, history: true });
   }
 
-  console.log("PASS migrated and seeded both locales with 20 media records");
+  console.log("PASS migrated and seeded both locales with 24 media records");
   const invalid = [
     [{ services: { items: [] } }, "services.items"],
     [{ selectedProjects: { items: [] } }, "selectedProjects.items"],

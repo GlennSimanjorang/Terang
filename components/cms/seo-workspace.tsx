@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type FormEventHandler, type ReactNode, type RefObject } from "react";
 import { api, useLanguage, type Locale } from "./core";
+import { SkeletonBlock } from "./skeleton";
 import { fieldIssue, type Obj } from "./content-fields";
 import { Icon, moduleIcons } from "./icons";
 import { MediaPicker, type Media } from "./media";
@@ -103,7 +104,7 @@ type PreviewImage = { src?: string; loading: boolean; unavailable: boolean };
 function ImagePreview({ image, alt, fail }: { image: PreviewImage; alt: string; fail: (url: string) => void }) {
   const { t } = useLanguage();
   const src = image.src;
-  return image.loading ? <span role="status">{t("Memuat gambar…", "Loading image…")}</span>
+  return image.loading ? <SkeletonBlock className="cms-skel-fill" />
     : src && !image.unavailable ? <img src={src} alt={alt} onError={() => fail(src)} />
     : <span>{image.unavailable ? t("Gambar tidak tersedia", "Image unavailable") : t("Belum ada gambar", "No image selected")}</span>;
 }

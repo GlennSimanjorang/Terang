@@ -1,10 +1,9 @@
 "use client";
 import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { Icon, moduleIcons } from "./icons";
-import type { MailFailure } from "@/lib/server/mail";
 
 export type Locale = "id" | "en";
 export type User = { id: string; name: string; email: string; role: "admin" | "editor"; status: string };
@@ -18,7 +17,7 @@ export function CmsLanguage({ initial, children }: { initial: Locale; children: 
     document.documentElement.lang = next;
     document.cookie = "terang-ui=" + next + "; Path=/; Max-Age=31536000; SameSite=Lax";
   }
-  return <Language.Provider value={{ locale, set, t: (id, en) => locale === "id" ? id : en }}><div className="cms">{children}</div></Language.Provider>;
+  return <Language.Provider value={{ locale, set, t: (id, en) => locale === "id" ? id : en }}><div className="cms"><ToastProvider>{children}</ToastProvider></div></Language.Provider>;
 }
 
 export const useLanguage = () => useContext(Language);
@@ -37,21 +36,47 @@ export function InterfaceLanguage() {
   </div>;
 }
 
-export async function signOut(all = false) {
+export async function endSession(all = false) {
   await api("auth/" + (all ? "logout-all" : "logout"), "POST");
+}
+
+export async function signOut(all = false) {
+  await endSession(all);
   window.location.replace("/cms/login");
 }
 
-export function LanguageTabs({ value, onChange }: { value: Locale; onChange: (value: Locale) => void }) {
+export function LanguageTabs({ value, onChange, disabled }: { value: Locale; onChange: (value: Locale) => void; disabled?: boolean }) {
   const { t } = useLanguage();
-  return <div className="cms-tabs" role="group" aria-label={t("Bahasa konten", "Content language")}>{(["id", "en"] as const).map(locale => <button key={locale} type="button" aria-pressed={locale === value} onClick={() => onChange(locale)}>{locale.toUpperCase()}</button>)}</div>;
+  return <div className="cms-tabs" role="group" aria-label={t("Bahasa konten", "Content language")}>{(["id", "en"] as const).map(locale => <button key={locale} type="button" disabled={disabled} aria-pressed={locale === value} onClick={() => onChange(locale)}>{locale.toUpperCase()}</button>)}</div>;
 }
 
 export const labels = {
   overview: ["Ringkasan", "Overview"], content: ["Konten halaman", "Page Content"], services: ["Layanan", "Services"],
-  projects: ["Proyek pilihan", "Selected Projects"], gallery: ["Galeri proyek", "Project Gallery"], clients: ["Klien & Kepercayaan", "Clients & Trust"],
+  projects: ["Proyek Pilihan", "Selected Projects"], gallery: ["Galeri proyek", "Project Gallery"], clients: ["Klien & Kepercayaan", "Clients & Trust"],
   testimonials: ["Testimoni", "Testimonials"], media: ["Pustaka media", "Media Library"], seo: ["SEO", "SEO"],
   settings: ["Pengaturan situs", "Website Settings"], users: ["Pengguna", "User Management"], account: ["Akun saya", "My Account"],
+} as const;
+
+export const publicationLabels = {
+  published: ["Terbit", "Published"],
+  draft: ["Draf", "Draft"],
+  publish: ["Terbitkan", "Publish"],
+  publishing: ["Menerbitkan...", "Publishing..."],
+  success: ["Berhasil diterbitkan", "Published successfully"],
+} as const;
+
+export const pageDescriptions = {
+  overview: ["Kelola konten dan publikasi website TERANG.", "Manage content and publication for the TERANG website."],
+  content: ["Kelola setiap bagian dari website TERANG.", "Manage each section of the TERANG website."],
+  services: ["Kelola konten layanan yang ditampilkan pada website TERANG.", "Manage the service content displayed on the TERANG website."],
+  projects: ["Kelola proyek pilihan yang ditampilkan pada website TERANG.", "Manage selected projects displayed on the TERANG website."],
+  gallery: ["Kelola koleksi visual yang ditampilkan pada website TERANG.", "Manage the visual collection displayed on the TERANG website."],
+  clients: ["Kelola logo klien dan mitra yang ditampilkan pada website TERANG.", "Manage client and partner logos displayed on the TERANG website."],
+  media: ["Kelola seluruh aset visual website TERANG.", "Manage all visual assets for the TERANG website."],
+  seo: ["Kelola visibilitas website TERANG di mesin pencari dan media sosial.", "Manage TERANG’s visibility in search engines and on social media."],
+  settings: ["Kelola informasi kontak dan tautan media sosial website TERANG.", "Manage contact information and social media links for the TERANG website."],
+  users: ["Kelola akun dan akses anggota tim TERANG.", "Manage accounts and access for the TERANG team."],
+  account: ["Kelola informasi profil dan keamanan akun Anda.", "Manage your profile information and account security."],
 } as const;
 export type Module = keyof typeof labels;
 
@@ -59,12 +84,9 @@ export class CmsError extends Error {
   constructor(public status: number, public code: string, message: string, public details: { path?: string; message: string; currentVersion?: number }[] = [], public retryAfter?: string | null) { super(message); }
 }
 
-export type InviteDelivery = { status: "accepted" } | {
-  status: "failed"; reason: MailFailure;
-};
 export type Envelope<T> = { data: T; meta?: {
   pagination?: { page: number; totalPages: number; total: number };
-  delivery?: InviteDelivery;
+  summary?: { total: number; active: number; inactive: number };
 } };
 
 export async function responseData<T>(body: string, status: number, retryAfter?: string | null): Promise<Envelope<T>> {
@@ -74,8 +96,9 @@ export async function responseData<T>(body: string, status: number, retryAfter?:
 }
 
 export async function api<T>(path: string, method = "GET", input?: unknown, signal?: AbortSignal): Promise<Envelope<T>> {
+  const protectedMutation = method !== "GET" && (!path.startsWith("auth/") || path === "auth/password" || path.startsWith("auth/logout"));
   const response = await fetch("/api/cms/" + path, {
-    method, signal, cache: "no-store",
+    method, signal: signal ?? (protectedMutation ? AbortSignal.timeout(60_000) : undefined), cache: "no-store",
     headers: input === undefined ? { "X-Terang-CMS": "1" } : { "Content-Type": "application/json", "X-Terang-CMS": "1" },
     body: input === undefined ? undefined : JSON.stringify(input),
   });
@@ -87,6 +110,7 @@ const errorLabels: Record<string, [string, string]> = {
   FORBIDDEN: ["Anda tidak memiliki akses untuk tindakan ini.", "You don’t have permission for this action."],
   INVALID_CREDENTIALS: ["Email atau kata sandi salah.", "The email or password is incorrect."],
   ACCOUNT_DISABLED: ["Akun dinonaktifkan.", "This account is disabled."],
+  CANNOT_MODIFY_SELF: ["Tindakan ini tidak tersedia untuk akun sendiri.", "This action is unavailable for your own account."],
   INVALID_TOKEN: ["Tautan tidak berlaku atau sudah kedaluwarsa.", "This link is invalid or has expired."],
   VERSION_CONFLICT: ["Draf telah berubah. Muat versi terbaru sebelum melanjutkan.", "The draft changed. Load the latest version before continuing."],
   NOTHING_TO_PUBLISH: ["Tidak ada perubahan untuk diterbitkan.", "There are no changes to publish."],
@@ -105,21 +129,91 @@ export function Feedback({ error, success }: { error?: unknown; success?: string
   if (!error && !success) return null;
   const typed = error instanceof CmsError ? error : null;
   const label = typed && errorLabels[typed.code];
+  const details = typed && ["VALIDATION_ERROR", "VERSION_CONFLICT", "INCOMPLETE_CONTENT", "MEDIA_IN_USE"].includes(typed.code) ? typed.details ?? [] : [];
+  const timedOut = error instanceof DOMException && error.name === "TimeoutError";
   return error ? <div className="cms-alert" role="alert">
-    {label ? t(...label) : locale === "id" && typed?.message ? typed.message : t("Terjadi kesalahan. Coba lagi.", "Something went wrong. Try again.")}
+    {label ? t(...label) : timedOut
+      ? t("Hasil tindakan belum dapat dikonfirmasi. Periksa data terbaru sebelum mencoba lagi.", "The result could not be confirmed. Check the latest data before trying again.")
+      : t("Terjadi kesalahan. Coba lagi.", "Something went wrong. Try again.")}
     {typed?.retryAfter && <span> ({typed.retryAfter}s)</span>}
-    {Boolean(typed?.details.length) && <ul>{typed?.details.map((detail, i) => <li key={i}>{detail.path || (locale === "id" ? detail.message : t("Isian", "Value"))}{detail.currentVersion && " · v" + detail.currentVersion}{locale === "id" && detail.path && " — " + detail.message}</li>)}</ul>}
+    {details.length > 0 && <ul>{details.map((detail, i) => <li key={i}>{detail.path || (locale === "id" ? detail.message : t("Isian", "Value"))}{detail.currentVersion && " · v" + detail.currentVersion}{locale === "id" && detail.path && " — " + detail.message}</li>)}</ul>}
     {typed?.status === 401 && typed.code === "UNAUTHORIZED" && <p><Link href="/cms/login">{t("Masuk kembali", "Sign in again")}</Link></p>}
   </div> : <p className="cms-success" role="status">{success}</p>;
 }
 
 export function Panel({ children }: { children: ReactNode }) { return <section className="cms-panel">{children}</section>; }
-export function Loading() { const { t } = useLanguage(); return <p className="cms-skeleton" role="status">{t("Memuat…", "Loading…")}</p>; }
 export function Empty({ children }: { children?: ReactNode }) { const { t } = useLanguage(); return <p className="cms-empty">{children || t("Belum ada data.", "No items to display.")}</p>; }
+
+export function PendingButton({ pending = false, pendingLabel, spinnerOnly = false, disabled, children, ...props }: ComponentPropsWithoutRef<"button"> & {
+  pending?: boolean; pendingLabel: string; spinnerOnly?: boolean;
+}) {
+  return <button {...props} title={pending && !spinnerOnly ? pendingLabel : props.title} disabled={disabled || pending}
+    aria-label={pending && spinnerOnly ? pendingLabel : props["aria-label"]} aria-busy={pending || undefined} data-pending={pending || undefined}>
+    {pending ? <><span className="cms-pending-idle" aria-hidden="true">{children}</span>
+      <span className="cms-pending-content"><span className="cms-spinner" aria-hidden="true" />{!spinnerOnly && <span>{pendingLabel}</span>}</span></> : children}
+  </button>;
+}
+
+const toastDurations = { success: 4000, error: 8000, warning: 6000, info: 4000 };
+type ToastTone = keyof typeof toastDurations;
+type Notice = { title: string; tone: ToastTone; description?: string; target?: HTMLDialogElement; id: number };
+type Notify = (title: string, tone?: ToastTone, description?: string, inDialog?: boolean) => void;
+const ToastContext = createContext<Notify>(() => {});
+export const useToast = () => useContext(ToastContext);
+
+function ToastProvider({ children }: { children: ReactNode }) {
+  const [notice, setNotice] = useState<Notice>();
+  const sequence = useRef(0);
+  function notify(title: string, tone: ToastTone = "success", description?: string, inDialog = false) {
+    const target = inDialog ? Array.from(document.querySelectorAll<HTMLDialogElement>(".cms dialog[open]")).at(-1) : undefined;
+    setNotice({ title, tone, description, target, id: ++sequence.current });
+  }
+  return <ToastContext.Provider value={notify}>{children}
+    {notice && <Toast key={notice.id} notice={notice} dismiss={() => setNotice(current => current?.id === notice.id ? undefined : current)} />}
+  </ToastContext.Provider>;
+}
+
+const toastIcons: Record<ToastTone, string> = {
+  success: "m5 12 4 4L19 6",
+  error: "M12 8v5m0 3h.01M3 19h18L12 4z",
+  warning: "M12 8v5m0 3h.01M3 19h18L12 4z",
+  info: "M12 11v6m0-10h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18",
+};
+
+function Toast({ notice, dismiss }: { notice: Notice; dismiss: () => void }) {
+  const { t } = useLanguage();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const remaining = useRef(toastDurations[notice.tone]);
+  const close = useRef(dismiss);
+  const previousFocus = useRef<HTMLElement>(null);
+  useEffect(() => { close.current = dismiss; }, [dismiss]);
+  useEffect(() => {
+    if (hovered || focused) return;
+    const start = performance.now();
+    const timeout = window.setTimeout(() => close.current(), remaining.current);
+    return () => { window.clearTimeout(timeout); remaining.current -= performance.now() - start; };
+  }, [hovered, focused]);
+  const toast = <div className="cms-asset-toast" data-tone={notice.tone} onPointerEnter={() => setHovered(true)}
+    onPointerLeave={() => setHovered(false)} onFocus={event => {
+      if (event.relatedTarget instanceof HTMLElement && !event.currentTarget.contains(event.relatedTarget)) previousFocus.current = event.relatedTarget;
+      setFocused(true);
+    }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
+    <Icon path={toastIcons[notice.tone]} size={18} />
+    <div role={notice.tone === "error" ? "alert" : "status"}><strong>{notice.title}</strong>
+      {notice.description && <p>{notice.description}</p>}</div>
+    <button type="button" aria-label={t("Tutup notifikasi", "Dismiss notification")} onClick={() => {
+      dismiss();
+      if (previousFocus.current?.isConnected) previousFocus.current.focus({ preventScroll: true });
+    }}>×</button>
+  </div>;
+  return notice.target ? createPortal(toast, notice.target) : toast;
+}
 
 type Dismiss = (afterExit?: () => void) => void;
 
-export function Modal({ title, children, close, onRequestClose, drawer = false, fullscreen = false, animated = false, className, descriptionId, initialFocus }: {
+export function Modal({ title, children, close, onRequestClose, drawer = false, fullscreen = false, animated = false, className, descriptionId, description, compactHeader = false, headerTitle, closeDisabled = false, initialFocus, returnFocus }: {
   title: string;
   children: ReactNode | ((dismiss: Dismiss) => ReactNode);
   close: () => void;
@@ -129,21 +223,33 @@ export function Modal({ title, children, close, onRequestClose, drawer = false, 
   animated?: boolean;
   className?: string;
   descriptionId?: string;
+  description?: string;
+  compactHeader?: boolean;
+  headerTitle?: (dismiss: Dismiss) => ReactNode;
+  closeDisabled?: boolean;
   initialFocus?: string;
+  returnFocus?: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [exit, setExit] = useState<{ afterExit: () => void }>();
   const backdropPointer = useRef<{ id: number; down: boolean; up: boolean } | null>(null);
   const mounted = useHydrated();
   const { t } = useLanguage();
+  const generatedDescriptionId = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    const previous = document.activeElement;
+    const previous = returnFocus?.current ?? document.activeElement;
     dialog.showModal();
     if (initialFocus) dialog.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
-    return () => { dialog.close(); if (previous instanceof HTMLElement) previous.focus(); };
-  }, [mounted, initialFocus]);
+    return () => {
+      dialog.close();
+      if (!(previous instanceof HTMLElement) || !previous.isConnected ||
+        previous.matches(":disabled") || previous.closest("[inert]") || !previous.getClientRects().length) return;
+      const activeDialog = document.activeElement?.closest("dialog:modal");
+      if (!activeDialog || activeDialog.contains(previous)) previous.focus({ preventScroll: true });
+    };
+  }, [mounted, initialFocus, returnFocus]);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -182,7 +288,7 @@ export function Modal({ title, children, close, onRequestClose, drawer = false, 
   }
 
   return createPortal(
-    <dialog ref={ref} aria-label={title} aria-describedby={descriptionId} data-closing={exit ? "true" : undefined} inert={Boolean(exit)} className={[fullscreen ? "cms-fullscreen" : drawer ? "cms-drawer" : "", className].filter(Boolean).join(" ")}
+    <dialog ref={ref} aria-label={title} aria-describedby={descriptionId ?? (description ? generatedDescriptionId : undefined)} data-closing={exit ? "true" : undefined} inert={Boolean(exit)} className={[fullscreen ? "cms-fullscreen" : drawer ? "cms-drawer" : "", className].filter(Boolean).join(" ")}
       onSubmit={event => event.stopPropagation()}
       onCancel={event => { event.preventDefault(); event.stopPropagation(); requestClose(); }}
       onPointerDown={event => {
@@ -202,7 +308,10 @@ export function Modal({ title, children, close, onRequestClose, drawer = false, 
         backdropPointer.current = null;
         if (drawer && event.target === event.currentTarget && pointer?.down && pointer.up) requestClose();
       }}>
-      <div className="cms-dialog-head"><h2>{title}</h2><button type="button" aria-label={t("Tutup", "Close")} onClick={requestClose}>×</button></div>
+      <div className="cms-dialog-head">{compactHeader
+        ? <><div>{headerTitle ? headerTitle(dismiss) : <h2>{title}</h2>}{description && <p id={descriptionId ?? generatedDescriptionId}>{description}</p>}</div>
+          <button type="button" disabled={closeDisabled} aria-label={t("Tutup", "Close")} onClick={requestClose}><Icon path="M6 6l12 12M18 6 6 18" size={16} /></button></>
+        : <><h2>{title}</h2><button type="button" aria-label={t("Tutup", "Close")} onClick={requestClose}>×</button></>}</div>
       {typeof children === "function" ? children(dismiss) : children}
     </dialog>,
     document.querySelector(".cms") ?? document.body,
@@ -215,6 +324,7 @@ export type DestructivePrompt = {
   title: string;
   description: string;
   label: string;
+  pendingLabel?: string;
   warning?: string;
   record?: { name: string; image?: { src?: string }; metadata?: string[]; collection?: string };
 };
@@ -232,8 +342,8 @@ function ConfirmationImage({ src }: { src?: string }) {
   </span>;
 }
 
-function DestructiveConfirmation({ prompt, action, close, afterSuccess }: {
-  prompt: DestructivePrompt; action?: () => void | Promise<void>; close: () => void; afterSuccess?: () => void;
+function Confirmation({ prompt, action, close, afterSuccess, neutral = false }: {
+  prompt: DestructivePrompt; action?: () => void | Promise<void>; close: () => void; afterSuccess?: () => void; neutral?: boolean;
 }) {
   const { t } = useLanguage();
   const descriptionId = useId();
@@ -259,11 +369,13 @@ function DestructiveConfirmation({ prompt, action, close, afterSuccess }: {
   }
 
   return <Modal title={prompt.title} descriptionId={descriptionId} initialFocus=".cms-confirm-cancel" animated close={close}
-    className={record?.image ? "cms-confirm cms-confirm-context" : "cms-confirm"}
+    className={["cms-confirm", record?.image && "cms-confirm-context", neutral && "cms-confirm-neutral"].filter(Boolean).join(" ")}
     onRequestClose={dismiss => { if (!locked.current) dismiss(); }}>
     {dismiss => <>
       <header className="cms-confirm-head">
-        <span className="cms-confirm-symbol"><Icon path={prompt.warning
+        <span className="cms-confirm-symbol"><Icon path={neutral
+          ? "M10 3H5v18h5m-1-9h12m-5-5 5 5-5 5"
+          : prompt.warning
           ? "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"
           : "M12 8v5m0 3v.5M3 19h18L12 4z"} size={20} /></span>
         <h2>{prompt.title}</h2>
@@ -281,29 +393,51 @@ function DestructiveConfirmation({ prompt, action, close, afterSuccess }: {
       {prompt.warning && <p className="cms-confirm-warning">{prompt.warning}</p>}
       <Feedback error={error} />
       <footer className="cms-confirm-footer">
-        <span className="cms-confirm-status" role="status">{pending ? t("Memproses…", "Processing…") : ""}</span>
         <button type="button" className="cms-confirm-cancel" disabled={pending} onClick={() => dismiss()}>{t("Batal", "Cancel")}</button>
-        <button type="button" className="cms-destructive" disabled={pending || blocked} onClick={() => void submit(dismiss)}>
-          {pending ? t("Memproses…", "Processing…") : prompt.label}
-        </button>
+        <PendingButton type="button" className={neutral ? "cms-primary" : "cms-destructive"} disabled={blocked}
+          pending={pending} pendingLabel={prompt.pendingLabel ?? t("Memproses…", "Processing…")} onClick={() => void submit(dismiss)}>
+          {prompt.label}
+        </PendingButton>
       </footer>
     </>}
   </Modal>;
 }
 
-export function useConfirm() {
-  const [dialog, setDialog] = useState<{ title: string; action: () => void } |
-    { prompt: DestructivePrompt; action?: () => void | Promise<void>; afterSuccess?: () => void } | null>(null);
+function BasicConfirmation({ title, action, pendingLabel, close }: {
+  title: string; action: () => void | Promise<void>; pendingLabel?: string; close: () => void;
+}) {
   const { t } = useLanguage();
+  const lock = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>();
+  async function submit() {
+    if (lock.current) return;
+    lock.current = true;
+    setPending(true);
+    setError(undefined);
+    try { await action(); close(); }
+    catch (reason) { setError(reason); setPending(false); lock.current = false; }
+  }
+  return <Modal title={title} close={close} closeDisabled={pending} onRequestClose={() => { if (!lock.current) close(); }}>
+    <Feedback error={error} />
+    <div className="cms-actions">
+      <button type="button" onClick={close} disabled={pending}>{t("Batal", "Cancel")}</button>
+      <PendingButton type="button" className="cms-primary" pending={pending} pendingLabel={pendingLabel ?? t("Memproses…", "Processing…")}
+        onClick={() => void submit()}>{t("Konfirmasi", "Confirm")}</PendingButton>
+    </div>
+  </Modal>;
+}
+
+export function useConfirm() {
+  const [dialog, setDialog] = useState<{ title: string; action: () => void | Promise<void>; pendingLabel?: string } |
+    { prompt: DestructivePrompt; action?: () => void | Promise<void>; afterSuccess?: () => void; neutral?: boolean } | null>(null);
   const confirmDestructive: ConfirmDestructive = (prompt, action, afterSuccess) => setDialog({ prompt, action, afterSuccess });
+  const confirmNeutral: ConfirmDestructive = (prompt, action, afterSuccess) => setDialog({ prompt, action, afterSuccess, neutral: true });
   const close = () => setDialog(null);
   const confirmation = dialog && ("prompt" in dialog
-    ? <DestructiveConfirmation {...dialog} close={close} />
-    : <Modal title={dialog.title} close={close}><div className="cms-actions">
-      <button onClick={close}>{t("Batal", "Cancel")}</button>
-      <button className="cms-primary" onClick={() => { close(); dialog.action(); }}>{t("Konfirmasi", "Confirm")}</button>
-    </div></Modal>);
-  return { confirm: (title: string, action: () => void) => setDialog({ title, action }), confirmDestructive, confirmation };
+    ? <Confirmation {...dialog} close={close} />
+    : <BasicConfirmation {...dialog} close={close} />);
+  return { confirm: (title: string, action: () => void | Promise<void>, pendingLabel?: string) => setDialog({ title, action, pendingLabel }), confirmDestructive, confirmNeutral, confirmation };
 }
 
 export function useUnsaved(dirty: boolean) {

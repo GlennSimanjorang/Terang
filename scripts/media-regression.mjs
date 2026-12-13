@@ -80,7 +80,7 @@ async function orderedRace(db, mediaId, first, second) {
   return results;
 }
 
-async function mediaRegression({ db, request, origin, uploadRoot, token, mail }, customOnly) {
+async function mediaRegression({ db, request, origin, uploadRoot, token }, customOnly) {
   const call = (path, method = "GET", body, bearer = token) =>
     request(path, { method, token: bearer, body });
   const fileResponse = (url) => fetch(origin + url, {
@@ -102,12 +102,12 @@ async function mediaRegression({ db, request, origin, uploadRoot, token, mail },
   });
 
   const editorEmail = "media-editor@example.invalid";
-  expected(await call(api + "/users", "POST", { name: "Media regression editor", email: editorEmail, role: "editor" }), 201);
-  const invitation = mail.find((message) => message.to === editorEmail);
-  assert.ok(invitation);
-  const inviteToken = new URL(invitation.text.match(/http[^\s]+/)[0]).searchParams.get("token");
-  const editor = expected(await request("/api/v1/auth/accept-invite", {
-    method: "POST", body: { token: inviteToken, password: randomUUID() },
+  const editorPassword = randomUUID();
+  expected(await call(api + "/users", "POST", {
+    name: "Media regression editor", email: editorEmail, role: "editor", password: editorPassword,
+  }), 201);
+  const editor = expected(await request("/api/v1/auth/login", {
+    method: "POST", body: { email: editorEmail, password: editorPassword },
   }), 200).accessToken;
 
   const image = (format, width = 24, height = 16) =>
@@ -205,7 +205,8 @@ async function mediaRegression({ db, request, origin, uploadRoot, token, mail },
   const first = await call(api + "/media?limit=3");
   const firstPage = expected(first, 200);
   firstPage.forEach(safeDto);
-  assert.deepEqual(first.body.meta.pagination, { total: 25, page: 1, limit: 3, totalPages: 9 });
+  const total = await db.media.count();
+  assert.deepEqual(first.body.meta.pagination, { total, page: 1, limit: 3, totalPages: Math.ceil(total / 3) });
   const secondPage = expected(await call(api + "/media?page=2&limit=3", "GET", undefined, editor), 200);
   assert.ok(secondPage.every(({ id }) => !firstPage.some((item) => item.id === id)));
 

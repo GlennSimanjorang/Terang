@@ -36,6 +36,7 @@ import * as adminServicesId from "@/app/api/v1/admin/services/[id]/route";
 import * as adminTestimonialsId from "@/app/api/v1/admin/testimonials/[id]/route";
 import * as adminUsersId from "@/app/api/v1/admin/users/[id]/route";
 import * as adminUsersIdResendInvite from "@/app/api/v1/admin/users/[id]/resend-invite/route";
+import * as adminUsersIdResetPassword from "@/app/api/v1/admin/users/[id]/reset-password/route";
 const routes: [RegExp, object][] = [
   [/^admin\/clients$/, adminClients],
   [/^admin\/clients\/reorder$/, adminClientsReorder],
@@ -71,6 +72,7 @@ const routes: [RegExp, object][] = [
   [/^admin\/testimonials\/([^/]+)$/, adminTestimonialsId],
   [/^admin\/users\/([^/]+)$/, adminUsersId],
   [/^admin\/users\/([^/]+)\/resend-invite$/, adminUsersIdResendInvite],
+  [/^admin\/users\/([^/]+)\/reset-password$/, adminUsersIdResetPassword],
 ];
 
 type Context = { params: Promise<{ path: string[] }> };
@@ -129,7 +131,7 @@ const handle = withApi<Context>(async (request, { params }) => {
       result.cookies.set("terang-cms-preview-" + locale, data.token, { ...cmsCookieOptions, maxAge: 900 });
       return result;
     }
-    if (name === "auth/login" || name === "auth/accept-invite") {
+    if (name === "auth/login") {
       const { data } = await response.json();
       const identity = await authenticate(new Request(url, { headers: { authorization: "Bearer " + data.accessToken } }));
       const result = ok(data.user);

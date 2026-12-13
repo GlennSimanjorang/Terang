@@ -2,7 +2,9 @@
 /* eslint-disable @next/next/no-img-element -- Managed URLs and temporary upload previews use their original sources. */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, CmsError, Empty, Feedback, Loading, Modal, labels, useConfirm, useLanguage, useUnsaved, type Envelope, type Locale } from "./core";
+import { AssetSkeleton, LoadingStatus, SkeletonBlock } from "./skeleton";
+import { LoadError, NoResults, WorkspaceState, retryableLoad } from "./workspace-state";
+import { api, CmsError, Feedback, Modal, PendingButton, labels, useConfirm, useLanguage, useToast, useUnsaved, type Envelope, type Locale, pageDescriptions } from "./core";
 import { Icon, moduleIcons } from "./icons";
 import { folderName, mediaDeletePrompt, mediaFacts, mediaName, uploadMedia, type Media } from "./media";
 
@@ -10,6 +12,7 @@ const icons = {
   upload: "M12 16V4m0 0L7 9m5-5 5 5M4 16v4h16v-4",
   search: moduleIcons.seo,
   folder: moduleIcons.projects,
+  chevron: "m6 9 6 6 6-6",
   grid: moduleIcons.overview,
   list: "M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
@@ -66,6 +69,7 @@ function AssetPreview({ src, alt, lazy = false }: { src?: string; alt: string; l
   return <span className="cms-asset-preview" data-state={src ? status : "failed"}>
     {src && status !== "failed" && <img src={src} alt={alt} loading={lazy ? "lazy" : "eager"} decoding="async"
       onLoad={() => setStatus("ready")} onError={() => setStatus("failed")} />}
+    {src && status === "loading" && <SkeletonBlock className="cms-skel-fill" />}
     {(!src || status === "failed") && <span className="cms-asset-image-fallback" title={t("Pratinjau tidak tersedia", "Preview unavailable")}>
       <Icon path={moduleIcons.gallery} size={20} /><span className="cms-client-file-input">{t("Pratinjau tidak tersedia", "Preview unavailable")}</span>
     </span>}
@@ -167,12 +171,14 @@ function usageLabel(path: string, locale: Locale) {
   return path;
 }
 
-function MediaDetail({ item, admin, references, notice, close, copy, remove, removed }: {
-  item: Media; admin: boolean; references?: string[]; notice?: string; close: () => void;
+function MediaDetail({ item, admin, references, close, copy, remove, removed }: {
+  item: Media; admin: boolean; references?: string[]; close: () => void;
   copy: () => Promise<void>; remove: () => Promise<void>; removed: () => void;
 }) {
   const { t, locale } = useLanguage();
   const [error, setError] = useState<unknown>();
+  const [copying, setCopying] = useState(false);
+  const copyLock = useRef(false);
   const { confirmDestructive, confirmation } = useConfirm();
   const date = new Date(item.createdAt);
   const metadata = [
@@ -207,9 +213,15 @@ function MediaDetail({ item, admin, references, notice, close, copy, remove, rem
         {admin && <button type="button" className="cms-asset-delete" aria-disabled={Boolean(references)}
           onClick={() => { if (!references) confirmDestructive(mediaDeletePrompt(item, locale), remove, () => dismiss(removed)); }}>{t("Hapus media", "Delete media")}</button>}
         <button type="button" onClick={() => dismiss()}>{t("Tutup", "Close")}</button>
-        <button type="button" className="cms-primary" onClick={() => { setError(undefined); void copy().catch(setError); }}>{t("Salin URL", "Copy URL")}</button>
+        <PendingButton type="button" className="cms-primary" pending={copying} pendingLabel={t("Menyalin…", "Copying…")} onClick={async () => {
+          if (copyLock.current) return;
+          copyLock.current = true;
+          setCopying(true);
+          setError(undefined);
+          try { await copy(); } catch (reason) { setError(reason); }
+          finally { copyLock.current = false; setCopying(false); }
+        }}>{t("Salin URL", "Copy URL")}</PendingButton>
       </div>
-      {notice && <div className="cms-asset-toast" role="status">{notice}</div>}
       {confirmation}
     </>}
   </AssetDrawer>;
@@ -224,12 +236,15 @@ type QueuedImage = {
 type UploadOptions = { folders: readonly string[]; mimeTypes: readonly string[]; maxBytes: number };
 
 function UploadDrawer({ folders, mimeTypes, maxBytes, activeFolder, close, uploaded }: UploadOptions & {
-  activeFolder: string; close: () => void; uploaded: (count: number, folders: string[]) => void;
+  activeFolder: string; close: () => void; uploaded: (folders: string[]) => void;
 }) {
   const { t, locale } = useLanguage();
   const [folder, setFolder] = useState(() => folders.includes(activeFolder) ? activeFolder : "gallery");
   const [queue, setQueue] = useState<QueuedImage[]>([]);
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState<number>();
+  const [batchLabel, setBatchLabel] = useState<string>();
+  const notify = useToast();
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const nextId = useRef(0);
@@ -272,6 +287,9 @@ function UploadDrawer({ folders, mimeTypes, maxBytes, activeFolder, close, uploa
     if (active.current || !items.length) return;
     active.current = true;
     setBusy(true);
+    setBatchLabel(uploadLabel);
+    const retryItem = items.length === 1 && items[0].status === "failed" ? items[0].id : undefined;
+    setRetrying(retryItem);
     let count = 0;
     const destinations = new Set<string>();
     try {
@@ -291,7 +309,15 @@ function UploadDrawer({ folders, mimeTypes, maxBytes, activeFolder, close, uploa
     } finally {
       active.current = false;
       setBusy(false);
-      if (count) uploaded(count, [...destinations]);
+      setRetrying(undefined);
+      setBatchLabel(undefined);
+      if (count) {
+        uploaded([...destinations]);
+        const failed = items.length - count;
+        notify(t(`${count} gambar diunggah.`, `${count} ${count === 1 ? "image uploaded" : "images uploaded"}.`),
+          failed ? "warning" : "success",
+          failed ? t("Ulangi file yang gagal dari antrean.", "Retry the failed files in the queue.") : undefined, true);
+      }
     }
   }
 
@@ -340,7 +366,7 @@ function UploadDrawer({ folders, mimeTypes, maxBytes, activeFolder, close, uploa
         </div>
         {queue.length > 0 && <section className="cms-asset-detail-section">
           <h3>{t("Antrean unggahan", "Upload queue")}</h3>
-          {!busy && (successes > 0 || failures > 0) && <p role="status">
+          {!busy && (successes > 0 || failures > 0) && <p role={successes ? undefined : "status"}>
             {t(`${successes} berhasil, ${failures} gagal`, `${successes} uploaded, ${failures} failed`)}
           </p>}
           <ul className="cms-asset-upload-queue">{queue.map(item => <li key={item.id}>
@@ -354,8 +380,9 @@ function UploadDrawer({ folders, mimeTypes, maxBytes, activeFolder, close, uploa
               <Feedback error={item.error} />
             </div>
             <div className="cms-asset-queue-actions">
-              {item.status === "failed" && !item.invalid && <button type="button" disabled={busy}
-                onClick={() => void submit([item])}>{t("Ulangi", "Retry")}</button>}
+              {(item.status === "failed" || retrying === item.id) && !item.invalid && <PendingButton type="button" className="cms-asset-retry" disabled={busy}
+                pending={retrying === item.id} spinnerOnly pendingLabel={t("Mengulang unggahan…", "Retrying upload…")}
+                onClick={() => void submit([item])}>{t("Ulangi", "Retry")}</PendingButton>}
               {(item.status === "ready" || item.status === "failed") && <button type="button" className="cms-asset-icon" disabled={busy}
                 title={t("Keluarkan dari antrean", "Remove from queue")} aria-label={t("Keluarkan " + item.file.name, "Remove " + item.file.name)}
                 onClick={() => remove(item)}><Icon path={icons.close} size={16} /></button>}
@@ -365,7 +392,8 @@ function UploadDrawer({ folders, mimeTypes, maxBytes, activeFolder, close, uploa
       </div>
       <div className="cms-service-form-actions cms-asset-drawer-foot">
         <button type="button" disabled={busy} onClick={() => requestClose(dismiss)}>{pending ? t("Batal", "Cancel") : t("Tutup", "Close")}</button>
-        <button type="submit" className="cms-primary" disabled={busy || !ready.length}>{busy ? statusLabels.uploading : uploadLabel}</button>
+        <PendingButton type="submit" className="cms-primary" disabled={busy || !ready.length} pending={busy && retrying === undefined}
+          pendingLabel={t("Mengunggah…", "Uploading…")}>{batchLabel ?? uploadLabel}</PendingButton>
       </div>
       </form>
       {confirmation}
@@ -379,12 +407,12 @@ export function MediaLibraryPage({ admin, autoUpload, folders, mimeTypes, maxByt
   const [filter, setFilter] = useState({ folder: "", search: "", page: 1 });
   const [list, setList] = useState(false);
   const [revision, refresh] = useState(0);
-  const [result, setResult] = useState<{ key: string; data?: Envelope<Media[]>; error?: unknown }>();
+  const [result, setResult] = useState<{ path: string; revision: number; data?: Envelope<Media[]>; error?: unknown }>();
   const { counts, loadCounts } = useMediaFolderCounts(folders);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [detail, setDetail] = useState<Media>();
   const [references, setReferences] = useState<Record<string, string[]>>({});
-  const [notice, setNotice] = useState<{ message: string }>();
+  const notify = useToast();
   const [actionError, setActionError] = useState<unknown>();
   const { confirmDestructive, confirmation } = useConfirm();
   const uploadButton = useRef<HTMLButtonElement>(null);
@@ -394,10 +422,12 @@ export function MediaLibraryPage({ admin, autoUpload, folders, mimeTypes, maxByt
   if (folder) query.set("folder", folder);
   if (search) query.set("search", search);
   const path = "admin/media?" + query.toString();
-  const key = path + "|" + revision;
-  const current = result?.key === key ? result : undefined;
-  const pagination = current?.data?.meta?.pagination;
-  const items = current?.data?.data ?? [];
+  const matching = result?.path === path ? result : undefined;
+  const current = matching?.revision === revision ? matching : undefined;
+  const pending = !current || term.trim() !== search;
+  const data = pending ? matching?.data?.data.length ? matching.data : undefined : current?.data;
+  const pagination = data?.meta?.pagination;
+  const items = data?.data ?? [];
 
   useEffect(() => {
     if (!autoUpload) return;
@@ -425,20 +455,18 @@ export function MediaLibraryPage({ admin, autoUpload, folders, mimeTypes, maxByt
         setFilter(current => ({ ...current, page: lastPage }));
         return;
       }
-      setResult({ key, data });
-    }, error => { if (!controller.signal.aborted) setResult({ key, error }); });
+      setResult({ path, revision, data });
+    }, error => {
+      if (controller.signal.aborted) return;
+      setResult(previous => ({ path, revision, error,
+        data: previous?.path === path && previous.data?.data.length && retryableLoad(error) ? previous.data : undefined }));
+    });
     return () => controller.abort();
-  }, [path, key, page]);
+  }, [path, revision, page]);
 
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(undefined), 3000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-
-  async function copy(item: Media) {
+  async function copy(item: Media, inDialog = false) {
     await navigator.clipboard.writeText(new URL(item.url, window.location.origin).href);
-    setNotice({ message: t("URL disalin.", "URL copied.") });
+    notify(t("URL disalin.", "URL copied."), "info", undefined, inDialog);
   }
 
   async function remove(item: Media) {
@@ -456,7 +484,7 @@ export function MediaLibraryPage({ admin, autoUpload, folders, mimeTypes, maxByt
 
   function removed() {
     setDetail(undefined);
-    setNotice({ message: t("Media dihapus.", "Media deleted.") });
+    notify(t("Media dihapus.", "Media deleted."));
     refresh(value => value + 1);
     requestAnimationFrame(() => uploadButton.current?.focus());
   }
@@ -472,40 +500,63 @@ export function MediaLibraryPage({ admin, autoUpload, folders, mimeTypes, maxByt
     searchInput.current?.focus();
   }
 
-  function uploadFinished(count: number, destinations: string[]) {
+  function uploadFinished(destinations: string[]) {
     setFilter(current => ({ ...current, page: 1 }));
     refresh(value => value + 1);
     loadCounts(["", ...destinations]);
-    setNotice({ message: t(`${count} gambar diunggah.`, `${count} ${count === 1 ? "image uploaded" : "images uploaded"}.`) });
   }
 
   const heading = folder ? folderName(folder, locale) : t("Semua aset", "All assets");
-  const empty = search ? t("Tidak ada aset yang cocok dengan pencarian.", "No assets match your search.")
-    : folder ? t("Belum ada aset di folder ini.", "This folder is empty.")
-    : t("Belum ada aset di pustaka media.", "The Media Library is empty.");
+  const uploadLabel = t("Unggah gambar", "Upload images");
+  const folderLabel = t("Folder media", "Media folders");
+  const folderOptions = ["", ...folders].map(value => {
+    const count = counts[value];
+    return {
+      value,
+      name: value ? folderName(value, locale) : t("Semua media", "All media"),
+      count: count === null ? "—" : count?.toLocaleString(locale),
+      countTitle: count === null ? t("Jumlah aset tidak tersedia", "Asset count unavailable") : count?.toLocaleString(locale),
+    };
+  });
+  const selectedFolder = folderOptions.find(option => option.value === folder) ?? folderOptions[0];
+  const retainedError = term.trim() === search && data ? matching?.error : undefined;
+  const failedRead = pending ? retainedError : current?.error;
+  const loadFailure = failedRead ? <LoadError error={failedRead} retained={!!data} compact={!!data} pending={pending}
+    title={t("Pustaka media gagal dimuat", "Couldn’t load media")}
+    refreshTitle={t("Pustaka media gagal diperbarui", "Could not refresh media")} retry={() => refresh(value => value + 1)} /> : null;
+  const clearFilters = () => { setTerm(""); setFilter({ folder: "", search: "", page: 1 }); searchInput.current?.focus(); };
 
   return <div className="cms-assets">
-    <header className="cms-gallery-page-head">
+    <header className="cms-gallery-page-head cms-asset-page-head">
       <div><h1>{t("Pustaka media", "Media Library")}</h1>
-        <p>{t("Kelola seluruh aset visual website TERANG.", "Manage all visual assets for the TERANG website.")}</p></div>
+        <p>{t(...pageDescriptions.media)}</p></div>
       <button ref={uploadButton} type="button" className="cms-primary cms-gallery-add" onClick={() => setUploadOpen(true)}>
-        <Icon path={icons.upload} size={18} />{t("Unggah gambar", "Upload images")}
+        <Icon path={icons.upload} size={18} />{uploadLabel}
       </button>
     </header>
 
-    <div className="cms-asset-folders" role="group" aria-label={t("Folder media", "Media folders")}>
-      {["", ...folders].map(value => {
-        const count = counts[value];
-        const label = count === null ? t("Jumlah aset tidak tersedia", "Asset count unavailable") : count?.toLocaleString(locale);
-        return <button key={value} type="button" aria-pressed={folder === value} onClick={() => changeFolder(value)}>
-          <Icon path={icons.folder} size={15} />{value ? folderName(value, locale) : t("Semua media", "All media")}
-          <span className="cms-asset-folder-count" data-loading={count === undefined} title={label}>{count === null ? "—" : label}</span>
-        </button>;
-      })}
+    <div className="cms-asset-folders" role="group" aria-label={folderLabel}>
+      {folderOptions.map(option => <button key={option.value} type="button" aria-pressed={folder === option.value} onClick={() => changeFolder(option.value)}>
+        <Icon path={icons.folder} size={15} />{option.name}
+        <span className="cms-asset-folder-count" data-loading={option.count === undefined} title={option.countTitle}>{option.count}</span>
+      </button>)}
+    </div>
+    <div className="cms-asset-folder-select">
+      <div className="cms-asset-folder-value" aria-hidden="true">
+        <Icon path={icons.folder} size={17} />
+        <span>{selectedFolder.name}</span>
+        <span className="cms-asset-folder-count" data-loading={selectedFolder.count === undefined}>{selectedFolder.count}</span>
+        <Icon path={icons.chevron} size={16} />
+      </div>
+      <select aria-label={folderLabel} value={folder} onChange={event => changeFolder(event.target.value)}>
+        {folderOptions.map(option => <option key={option.value} value={option.value}>
+          {option.count === undefined ? option.name : `${option.name} · ${option.count}`}
+        </option>)}
+      </select>
     </div>
 
     <div className="cms-asset-toolbar">
-      <div className="cms-asset-search">
+      <div className="cms-asset-search cms-composite-field">
         <Icon path={icons.search} size={17} />
         <input ref={searchInput} type="text" maxLength={120} value={term} aria-label={t("Cari media", "Search media")}
           placeholder={t("Cari nama file...", "Search filenames...")} onChange={event => setTerm(event.target.value)} />
@@ -517,35 +568,39 @@ export function MediaLibraryPage({ admin, autoUpload, folders, mimeTypes, maxByt
       </div>
     </div>
 
-    <section className="cms-asset-collection" aria-labelledby="cms-asset-heading" aria-busy={!current}>
+    <section className="cms-asset-collection" aria-labelledby="cms-asset-heading">
       <header className="cms-gallery-heading-group">
         <Icon path={moduleIcons.media} size={17} /><h2 id="cms-asset-heading">{heading}</h2>
-        {pagination && <span>{pagination.total.toLocaleString(locale)} {t("aset", pagination.total === 1 ? "asset" : "assets")}</span>}
+        {pending && data && !loadFailure ? <LoadingStatus visible id="Memperbarui aset…" en="Updating assets…" />
+          : pagination && <span>{pagination.total.toLocaleString(locale)} {t("aset", pagination.total === 1 ? "asset" : "assets")}</span>}
       </header>
       <Feedback error={actionError} />
-      {!current ? <Loading /> : current.error ? <div className="cms-asset-load-error">
-        <Feedback error={current.error} /><button type="button" onClick={() => refresh(value => value + 1)}>{t("Muat ulang", "Reload")}</button>
-      </div> : items.length === 0 ? <Empty>{empty}</Empty> :
-        <div className="cms-asset-grid" data-list={list}>{items.map(item => <AssetCard key={item.id} item={item} list={list}
+      {loadFailure}
+      {!data ? !loadFailure && <AssetSkeleton list={list} /> : items.length === 0 ? search
+        ? <NoResults title={t("Tidak ada aset yang cocok dengan pencarian.", "No assets match your search.")} clear={clearFilters} />
+        : <WorkspaceState kind={folder ? "folder" : "empty"}
+          title={folder ? t("Folder ini kosong", "This folder is empty") : t("Belum ada media", "No media yet")}
+          description={t("Unggah gambar untuk digunakan pada website TERANG.", "Upload images to use on the TERANG website.")}
+          action={{ label: uploadLabel, run: () => setUploadOpen(true), primary: true }} />
+        : <div className="cms-asset-grid" data-list={list} aria-busy={pending} inert={pending || !!loadFailure}>{items.map(item => <AssetCard key={item.id} item={item} list={list}
           admin={admin && !references[item.id]}
-          detail={() => { setNotice(undefined); setDetail(item); }}
+          detail={() => setDetail(item)}
           copy={() => { setActionError(undefined); void copy(item).catch(setActionError); }}
           remove={() => {
             setActionError(undefined);
             confirmDestructive(mediaDeletePrompt(item, locale), () => remove(item), removed);
           }} />)}</div>}
       {pagination && pagination.totalPages > 1 && <nav className="cms-asset-pagination" aria-label={t("Halaman media", "Media pages")}>
-        <button type="button" disabled={page <= 1} onClick={() => setFilter(current => ({ ...current, page: current.page - 1 }))}>{t("Sebelumnya", "Previous")}</button>
+        <button type="button" disabled={pending || !!loadFailure || page <= 1} onClick={() => setFilter(current => ({ ...current, page: current.page - 1 }))}>{t("Sebelumnya", "Previous")}</button>
         <span>{page.toLocaleString(locale)} / {pagination.totalPages.toLocaleString(locale)}</span>
-        <button type="button" disabled={page >= pagination.totalPages} onClick={() => setFilter(current => ({ ...current, page: current.page + 1 }))}>{t("Berikutnya", "Next")}</button>
+        <button type="button" disabled={pending || !!loadFailure || page >= pagination.totalPages} onClick={() => setFilter(current => ({ ...current, page: current.page + 1 }))}>{t("Berikutnya", "Next")}</button>
       </nav>}
     </section>
 
     {uploadOpen && <UploadDrawer folders={folders} mimeTypes={mimeTypes} maxBytes={maxBytes} activeFolder={folder}
       close={() => setUploadOpen(false)} uploaded={uploadFinished} />}
-    {detail && <MediaDetail item={detail} admin={admin} references={references[detail.id]} notice={notice?.message}
-      close={() => setDetail(undefined)} copy={() => copy(detail)} remove={() => remove(detail)} removed={removed} />}
-    {notice && !detail && !uploadOpen && <div className="cms-asset-toast" role="status">{notice.message}</div>}
+    {detail && <MediaDetail item={detail} admin={admin} references={references[detail.id]}
+      close={() => setDetail(undefined)} copy={() => copy(detail, true)} remove={() => remove(detail)} removed={removed} />}
     {confirmation}
   </div>;
 }

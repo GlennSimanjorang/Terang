@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, Feedback, labels, Loading, useLanguage } from "./core";
+import { api, CmsError, labels, publicationLabels, useLanguage, pageDescriptions } from "./core";
+import { LoadingStatus, SkeletonBlock } from "./skeleton";
+import { LoadError, retryableLoad } from "./workspace-state";
 import { arrowRightIcon, externalIcon, Icon, moduleIcons } from "./icons";
 
 const counts = ["services", "projects", "gallery", "media"] as const;
@@ -32,13 +34,13 @@ type ContentStatus = {
 
 export function Dashboard() {
   const { t, locale } = useLanguage();
-  const [metrics, setMetrics] = useState<PromiseSettledResult<number>[]>([]);
-  const [statuses, setStatuses] = useState<PromiseSettledResult<ContentStatus>[]>([]);
-  const [attempt, retry] = useState(0);
+  const [metrics, setMetrics] = useState<(PromiseSettledResult<number> | undefined)[]>([]);
+  const [statuses, setStatuses] = useState<(PromiseSettledResult<ContentStatus> | undefined)[]>([]);
+  const [retryScope, setRetryScope] = useState<{ metrics: number[]; statuses: number[] }>();
 
   useEffect(() => {
     const controller = new AbortController();
-    function store<T>(promise: Promise<T>, index: number, update: React.Dispatch<React.SetStateAction<PromiseSettledResult<T>[]>>) {
+    function store<T>(promise: Promise<T>, index: number, update: React.Dispatch<React.SetStateAction<(PromiseSettledResult<T> | undefined)[]>>) {
       void promise.then(
         value => record({ status: "fulfilled", value }),
         reason => record({ status: "rejected", reason }),
@@ -53,29 +55,44 @@ export function Dashboard() {
       }
     }
     counts.forEach((key, index) => {
+      if (retryScope && !retryScope.metrics.includes(index)) return;
       const result = api<unknown[]>("admin/" + key + (key === "media" ? "?limit=1" : ""), "GET", undefined, controller.signal);
       store(result.then(value => value.meta?.pagination?.total ?? value.data.length), index, setMetrics);
     });
     languages.forEach(({ code }, index) => {
+      if (retryScope && !retryScope.statuses.includes(index)) return;
       const result = api<ContentStatus>("admin/content/" + code, "GET", undefined, controller.signal);
       store(result.then(value => value.data), index, setStatuses);
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [retryScope]);
 
-  const hasError = [...metrics, ...statuses].some(item => item?.status === "rejected");
+  const failures = [...metrics, ...statuses].flatMap(item => item?.status === "rejected" ? [item.reason] : []);
+  const pending = metrics.filter(Boolean).length < counts.length || statuses.filter(Boolean).length < languages.length;
+  const recoverable = failures.find(retryableLoad);
+  const failure = failures.find(reason => reason instanceof CmsError && reason.status === 401) ?? recoverable ?? failures[0];
+  function retry() {
+    const next = {
+      metrics: metrics.flatMap((item, index) => item?.status === "rejected" && retryableLoad(item.reason) ? [index] : []),
+      statuses: statuses.flatMap((item, index) => item?.status === "rejected" && retryableLoad(item.reason) ? [index] : []),
+    };
+    setMetrics(previous => previous.map((item, index) => next.metrics.includes(index) ? undefined : item));
+    setStatuses(previous => previous.map((item, index) => next.statuses.includes(index) ? undefined : item));
+    setRetryScope(next);
+  }
   return <div className="cms-overview">
     <header className="cms-overview-header">
       <div>
         <p className="cms-overview-eyebrow">{t("Ringkasan ruang kerja", "Workspace overview")}</p>
         <h1>{t(...labels.overview)}</h1>
-        <p>{t("Kelola konten dan publikasi website TERANG.", "Manage content and publication for the TERANG website.")}</p>
+        <p>{t(...pageDescriptions.overview)}</p>
       </div>
       <a className="cms-button cms-overview-website" href={"/" + locale} target="_blank" rel="noreferrer">
         {t("Buka situs", "View website")}<Icon path={externalIcon} size={16} />
       </a>
     </header>
 
+    {pending && <LoadingStatus />}
     <div className="cms-overview-grid" aria-label={t("Ringkasan konten", "Content summary")} role="group">
       {counts.map((key, index) => {
         const result = metrics[index];
@@ -83,8 +100,8 @@ export function Dashboard() {
         return <Link key={key} href={"/cms/" + key} className="cms-overview-card cms-overview-metric"
           aria-labelledby={"cms-metric-label-" + key} aria-describedby={"cms-metric-value-" + key}>
           <div className="cms-overview-metric-head"><h2 id={"cms-metric-label-" + key}>{label}</h2><span className="cms-overview-icon"><Icon path={moduleIcons[key]} size={18} /></span></div>
-          <div className="cms-overview-metric-value" id={"cms-metric-value-" + key}>
-            {!result ? <Loading /> : result.status === "fulfilled" ? <span className="cms-count">{result.value.toLocaleString(locale)}</span> : <Feedback error={result.reason} />}
+          <div className="cms-overview-metric-value" id={"cms-metric-value-" + key} aria-busy={!result}>
+            {!result ? <SkeletonBlock width={54} height={40} /> : result.status === "fulfilled" ? <span className="cms-count">{result.value.toLocaleString(locale)}</span> : <small>{t("Jumlah tidak tersedia", "Count unavailable")}</small>}
           </div>
           <span className="cms-overview-more">{t("Lihat semua", "View all")}<Icon path={arrowRightIcon} size={14} /></span>
         </Link>;
@@ -106,12 +123,13 @@ export function Dashboard() {
               <span className="cms-publication-code" aria-hidden="true">{code.toUpperCase()}</span>
               <div className="cms-publication-language">
                 <strong>{t(name[0], name[1])}</strong>
+                {!result && <SkeletonBlock width={72} />}
                 {state?.publishedAt && <small>{t("Versi terbit", "Published version")} v{state.publishedVersion}</small>}
               </div>
-              <div className="cms-publication-result">
-                {!result ? <Loading /> : result.status === "rejected" ? <Feedback error={result.reason} /> :
+              <div className="cms-publication-result" aria-busy={!result}>
+                {!result ? <SkeletonBlock className="cms-skel-publication" width={70} height={18} /> : result.status === "rejected" ? <small>{t("Status tidak tersedia", "Status unavailable")}</small> :
                   <span className="cms-publication-status" data-status={status}>
-                    {status === "draft" ? t("Perubahan belum terbit", "Unpublished changes") : status === "published" ? t("Terbit", "Published") : t("Belum terbit", "Unpublished")}
+                    {status === "draft" ? t(...publicationLabels.draft) : status === "published" ? t(...publicationLabels.published) : t("Belum terbit", "Unpublished")}
                   </span>}
               </div>
             </li>;
@@ -132,7 +150,11 @@ export function Dashboard() {
       </section>
     </div>
 
-    {hasError && <div><button type="button" onClick={() => retry(value => value + 1)}>{t("Coba lagi", "Retry")}</button></div>}
+    {failures.length > 0 && <LoadError error={failure} compact
+      retained={!!retryScope && [...metrics, ...statuses].some(item => item?.status === "fulfilled")}
+      title={t("Sebagian ringkasan gagal dimuat", "Some dashboard data couldn’t load")}
+      refreshTitle={t("Sebagian ringkasan gagal diperbarui", "Could not refresh some dashboard data")}
+      retry={!pending && recoverable ? retry : undefined} />}
 
     <section className="cms-overview-quick" aria-labelledby="cms-quick-actions-title">
       <header className="cms-overview-section-head">

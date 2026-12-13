@@ -1,6 +1,5 @@
-import { AuthForm } from "@/components/cms/auth";
+import { redirect } from "next/navigation";
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
-
-  return <AuthForm mode="accept-invite" token={(await searchParams).token} />;
+export default function Page() {
+  redirect("/cms/login");
 }

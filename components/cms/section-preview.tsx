@@ -1,7 +1,9 @@
 ﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
-import { api, Feedback, Loading, Modal, useLanguage } from "./core";
+import { api, Modal, useLanguage } from "./core";
+import { LoadingStatus, PreviewSkeleton } from "./skeleton";
+import { LoadError, retryableLoad, WorkspaceState } from "./workspace-state";
 import type { Locale } from "./core";
 import { Icon } from "./icons";
 
@@ -118,9 +120,16 @@ export function SectionPreview({ locale, revision, selector }: {
   }
   function renderPreview(inDialog: boolean) {
     const active = inDialog === full;
+    const usable = valid && !expired && (!error || retryableLoad(error));
+    const visible = usable && visibleDocument === documentKey;
+    const updating = active && loading && visible;
+    const failed = error ? <LoadError error={error} title={t("Pratinjau gagal dimuat", "Couldn’t load preview")} compact retained={visible}
+      refreshTitle={t("Pratinjau gagal diperbarui", "Could not refresh preview")}
+      retry={() => setAttempt(value => value + 1)} /> : null;
     return <section className="cms-section-preview" aria-label={t("Pratinjau website", "Website preview")}>
     <header className="cms-section-preview-head">
-      <div><h2>{t("Pratinjau", "Preview")}</h2><p>{locale.toUpperCase()} · {t("Draf tersimpan", "Saved draft")}</p></div>
+      <div><h2>{t("Pratinjau", "Preview")}</h2><p>{locale.toUpperCase()} · {t("Draf tersimpan", "Saved draft")}</p>
+        {updating && <LoadingStatus visible id="Memperbarui pratinjau…" en="Updating preview…" />}</div>
       <div className="cms-section-preview-actions">
         <button className="cms-content-icon-button" type="button" disabled={loading} aria-label={t("Muat ulang pratinjau", "Refresh preview")} title={t("Muat ulang pratinjau", "Refresh preview")} onClick={() => setAttempt(value => value + 1)}><Icon path={refreshIcon} size={18} /></button>
         {!inDialog && <button className="cms-content-icon-button" type="button" disabled={!valid || expired} aria-label={t("Pratinjau layar penuh", "Fullscreen preview")} title={t("Pratinjau layar penuh", "Fullscreen preview")} onClick={() => toggleFullscreen(true)}><Icon path={expandIcon} size={18} /></button>}
@@ -133,15 +142,18 @@ export function SectionPreview({ locale, revision, selector }: {
       </div>
       <span className="cms-section-width">{selectedDevice.width} px</span>
     </div>
+    {active && visible && failed}
     <div className="cms-section-preview-canvas" ref={active ? canvas : undefined}>
-      {active && valid && !expired && <div className="cms-section-viewport" style={{ width: scaledWidth, visibility: visibleDocument === documentKey ? "visible" : "hidden" }}>
+      {active && usable && <div className="cms-section-viewport" style={{ width: scaledWidth, visibility: visibleDocument === documentKey ? "visible" : "hidden" }}>
         <iframe ref={frame} onLoad={() => { void positionPreview(documentKey); }} data-preview-target={selector}
           src={"/" + locale + "?cmsPreview=1&revision=" + encodeURIComponent(authorization.key)}
           title={t("Pratinjau situs TERANG", "TERANG website preview")} width={selectedDevice.width}
           height={Math.ceil((size.height || 360) / scale)} style={{ transform: "scale(" + scale + ")" }} />
       </div>}
-      {active && (loading || valid && visibleDocument !== documentKey || error || expired) && <div className="cms-section-preview-feedback">
-        {error ? <Feedback error={error} /> : expired && !loading ? <p role="status">{t("Otorisasi berakhir. Muat ulang pratinjau.", "Authorization expired. Refresh the preview.")}</p> : <Loading />}
+      {active && !visible && <div className="cms-section-preview-feedback">
+        {failed ? failed
+          : expired && !loading ? <WorkspaceState kind="error" compact title={t("Otorisasi pratinjau berakhir", "Preview authorization expired")}
+            action={{ label: t("Muat ulang pratinjau", "Refresh preview"), run: () => setAttempt(value => value + 1) }} /> : <PreviewSkeleton />}
       </div>}
     </div>
     </section>;

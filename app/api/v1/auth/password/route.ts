@@ -9,15 +9,13 @@ import {
   verifyPassword,
   withUserLock,
 } from "@/lib/server/auth";
+import { newPassword, requirePasswordDistinctFromEmail } from "@/lib/server/password-policy";
 
 export const runtime = "nodejs";
 
 const schema = z.object({
   currentPassword: z.string().min(1, "Password saat ini wajib diisi."),
-  newPassword: z
-    .string()
-    .min(12, "Password minimal 12 karakter.")
-    .max(128, "Password maksimal 128 karakter."),
+  newPassword,
 });
 
 export const PATCH = withApi(async (request: Request) => {
@@ -29,11 +27,7 @@ export const PATCH = withApi(async (request: Request) => {
   ]);
   if (!await verifyPassword(body.currentPassword, user.passwordHash)) throw invalidPassword();
 
-  if (body.newPassword.toLowerCase() === user.email.toLowerCase()) {
-    throw new ApiError(422, "VALIDATION_ERROR", "Password tidak boleh sama dengan email.", [
-      { path: "newPassword", message: "Password tidak boleh sama dengan email." },
-    ]);
-  }
+  requirePasswordDistinctFromEmail(body.newPassword, user.email, "newPassword");
 
   const passwordHash = await hashPassword(body.newPassword);
   await withUserLock(user.id, async (db) => {

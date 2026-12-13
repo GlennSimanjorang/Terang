@@ -1,0 +1,29 @@
+.cms-workspace-state{
+  display:grid;align-content:center;justify-items:center;gap:12px;
+  min-width:0;min-height:252px;padding:24px 16px;
+  border:1px solid var(--line);border-radius:8px;background:var(--panel);
+  text-align:center;overflow-wrap:anywhere;
+}
+.cms-workspace-state[data-compact=true]{min-height:0;padding:16px 12px;gap:9px}
+.cms-workspace-state-icon{
+  display:grid;place-items:center;width:46px;height:46px;border-radius:var(--radius);
+  background:var(--hover);color:var(--muted);
+}
+.cms .cms-workspace-state h3{font:600 15px/1.4 var(--font-body),system-ui,sans-serif}
+.cms .cms-workspace-state p{max-width:38ch;margin:5px 0 0;color:var(--muted);font-size:13px}
+.cms .cms-workspace-state>.cms-button{min-height:44px;padding:8px 12px}
+.cms .cms-workspace-state>button:not(.cms-primary),.cms .cms-workspace-state>.cms-button{
+  background:transparent;color:var(--ink);
+}
+.cms .cms-workspace-state>button:not(.cms-primary):hover,.cms .cms-workspace-state>.cms-button:hover{background:var(--hover)}
+.cms-users-list>.cms-workspace-state{border:0}
+.cms-workspace-state[data-inline=true]{
+  grid-template-columns:auto minmax(0,1fr) auto;align-items:center;justify-items:start;
+  gap:8px 12px;min-height:0;padding:10px 12px;text-align:start;
+}
+.cms-workspace-state[data-inline=true] .cms-workspace-state-icon{width:22px;height:22px;background:transparent}
+.cms .cms-workspace-state[data-inline=true] p{max-width:none;margin-top:2px}
+@media(max-width:600px){
+  .cms-workspace-state[data-inline=true]{grid-template-columns:auto minmax(0,1fr)}
+  .cms-workspace-state[data-inline=true]>:is(button,.cms-button){grid-column:2}
+}

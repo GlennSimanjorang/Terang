@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { ContentEditor, ContentOverview } from "@/components/cms/content-editor";
-import { Account, Users } from "@/components/cms/configuration";
+import { Account } from "@/components/cms/configuration";
+import { Users } from "@/components/cms/users";
 import { Settings } from "@/components/cms/site-settings";
 import { Collections, type Collection } from "@/components/cms/collections";
 import { MediaLibraryPage } from "@/components/cms/media-library";

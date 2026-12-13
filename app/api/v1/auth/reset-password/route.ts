@@ -2,15 +2,13 @@ import { z } from "zod";
 import { ApiError, ok, parseJson, validate, withApi } from "@/lib/server/api";
 import { hashPassword, hashToken, invalidatePasswordResets, revokeAllSessions, withUserLock } from "@/lib/server/auth";
 import { prisma } from "@/lib/server/db";
+import { newPassword, requirePasswordDistinctFromEmail } from "@/lib/server/password-policy";
 
 export const runtime = "nodejs";
 
 const schema = z.object({
   token: z.string().min(1, "Token wajib dikirim."),
-  newPassword: z
-    .string()
-    .min(12, "Password minimal 12 karakter.")
-    .max(128, "Password maksimal 128 karakter."),
+  newPassword,
 });
 
 export const POST = withApi(async (request: Request) => {
@@ -25,11 +23,7 @@ export const POST = withApi(async (request: Request) => {
     throw invalidToken();
   }
 
-  if (body.newPassword.toLowerCase() === reset.user.email.toLowerCase()) {
-    throw new ApiError(422, "VALIDATION_ERROR", "Password tidak boleh sama dengan email.", [
-      { path: "newPassword", message: "Password tidak boleh sama dengan email." },
-    ]);
-  }
+  requirePasswordDistinctFromEmail(body.newPassword, reset.user.email, "newPassword");
 
   const passwordHash = await hashPassword(body.newPassword);
   await withUserLock(reset.userId, async (db) => {

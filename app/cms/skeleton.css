@@ -1,0 +1,37 @@
+.cms-skel-block{
+  display:block;max-width:100%;min-width:0;border-radius:var(--radius);background-color:#242424;
+  background-image:linear-gradient(90deg,transparent 20%,#303030 50%,transparent 80%);
+  background-repeat:no-repeat;background-size:240% 100%;animation:cms-skeleton-shimmer 1.6s ease-in-out infinite;
+}
+.cms-skel-block:where(:not(.cms-user-avatar)){height:12px}
+@keyframes cms-skeleton-shimmer{from{background-position:160% 0}to{background-position:-100% 0}}
+@media(prefers-reduced-motion:reduce){.cms-skel-block{background-image:none;animation:none}}
+.cms-skel-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cms-skel-feedback{display:block;color:var(--muted);font-size:12px}
+.cms-skel-lines,.cms-skel-stack{display:grid;min-width:0;gap:8px}
+.cms-skel-stack{gap:16px}
+.cms-skel-lines .cms-skel-block{border-radius:4px}
+.cms-skel-fill{width:100%;height:100%;border-radius:0}
+.cms-visual-card-image>.cms-skel-fill{position:absolute;inset:0}
+.cms-skel-card-body{gap:7px}
+.cms-skel-card-head{align-items:center}
+.cms-skel-card-head>.cms-skel-block{flex:none}
+.cms-skel-card-head>.cms-skel-lines,.cms-skel-avatar+.cms-skel-lines,.cms-account-session>.cms-skel-lines{width:100%}
+.cms-skel-card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cms-skel-editor-body{display:grid;align-content:start;gap:9px;min-height:0;overflow:hidden;padding:12px}
+.cms-skel-editor-group{display:grid;gap:12px;padding:12px}
+.cms-skel-browser{display:grid;align-content:start;gap:12px;width:100%;max-width:640px;align-self:start;padding:12px}
+.cms-skel-browser-image{height:auto;aspect-ratio:16/9}
+.cms-skel-avatar{border:0;border-radius:50%}
+.cms-skel-table-action{margin-inline-start:auto}
+.cms-skel-account-identity{justify-items:center}
+.cms-skel-route{display:grid;gap:24px;min-width:0}
+.cms-skel-route-toolbar{display:flex;flex-wrap:wrap;gap:12px}
+.cms-skel-route [data-skeleton] article,.cms-skel-route [data-skeleton] .cms-content-card,
+[data-skeleton] article,[data-skeleton] .cms-content-card{pointer-events:none}
+.cms .cms-skel-card-body>.cms-skel-card-foot>.cms-skel-block:last-child{margin-inline-start:auto;margin-inline-end:0}
+.cms-skel-thumb{width:100%;height:110px}
+.cms :is(.cms-gallery-card-image,.cms-visual-card-image)>.cms-skel-thumb{height:100%;border-radius:0}
+.cms-asset-preview>.cms-skel-fill{position:absolute;inset:0}
+.cms [data-skeleton=picker] .cms-image{height:auto;background-color:#242424}
+.cms-skel-publication{margin-inline-start:auto}

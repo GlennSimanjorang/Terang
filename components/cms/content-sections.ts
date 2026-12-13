@@ -1,3 +1,4 @@
+import { labels } from "./core";
 import { moduleIcons } from "./icons";
 
 export type Field = string | { key: string; fields: Field[]; array?: boolean };
@@ -6,7 +7,7 @@ export const sectionSpecs: { key: string; label: [string, string]; fields: Field
   { key: "hero", label: ["Hero", "Hero"], fields: ["headingLine1", "headingLine2", "eyebrow", "bodyDesktop", "bodyResponsive", "workCta", "contactCta", "scrollCue", "imageAlt", "mediaLabel", "annotationDesktop", "annotationTablet", "annotationMobile", "captionDesktop", "captionResponsive"], media: "hero" },
   { key: "introduction", label: ["Pengantar", "Introduction"], fields: ["label", "headingFirst", "headingSecond", "bodyDesktop", "bodyTablet", "bodyMobile", "capabilities", "cta", "annotation", "captionResponsive"], media: "introduction" },
   { key: "services", label: ["Bagian layanan", "Services section"], fields: ["label", "heading", "bodyDesktop", "bodyCompact", "explore", { key: "detail", fields: ["openDetails", "whatWeDo", "close"] }] },
-  { key: "selectedProjects", label: ["Bagian proyek pilihan", "Selected Projects section"], fields: ["eyebrow", "heading", "viewAll"] },
+  { key: "selectedProjects", label: [`Bagian ${labels.projects[0]}`, `${labels.projects[1]} section`], fields: ["eyebrow", "heading", "viewAll"] },
   { key: "capabilities", label: ["Kapabilitas", "Capabilities"], fields: ["eyebrow", "headingFirstLine", "headingSecondLine", "support", "annotation", "imageAlt", "closing", { key: "stages", fields: ["title", "description"], array: true }], media: "capabilities" },
   { key: "whyTerang", label: ["Mengapa TERANG", "Why TERANG"], fields: ["eyebrow", "heading", { key: "columns", fields: ["category", "title", "description", "metadata"], array: true }] },
   { key: "clientsTrust", label: ["Bagian klien", "Clients & Trust section"], fields: ["eyebrow", "heading", "introduction", "logosLabel", "note"] },

@@ -8,3 +8,5 @@ export function Icon({ path, size = 20 }: { path: string; size?: number }) {
 }
 
 export const arrowRightIcon = "M4 12h15m-6-6 6 6-6 6";
+export const eyeIcon = "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
+export const eyeOffIcon = "M3 3l18 18M10 5a12 12 0 0 1 2 0c6 0 10 7 10 7a17 17 0 0 1-3 4M6 6a17 17 0 0 0-4 6s4 7 10 7a11 11 0 0 0 5-1m-7-8a3 3 0 0 0 4 4";
