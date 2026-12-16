@@ -54,6 +54,7 @@ export const labels = {
   overview: ["Ringkasan", "Overview"], content: ["Konten halaman", "Page Content"], services: ["Layanan", "Services"],
   projects: ["Proyek Pilihan", "Selected Projects"], gallery: ["Galeri proyek", "Project Gallery"], clients: ["Klien & Kepercayaan", "Clients & Trust"],
   testimonials: ["Testimoni", "Testimonials"], media: ["Pustaka media", "Media Library"], seo: ["SEO", "SEO"],
+  invoices: ["Invoice", "Invoices"],
   settings: ["Pengaturan situs", "Website Settings"], users: ["Pengguna", "User Management"], account: ["Akun saya", "My Account"],
 } as const;
 
@@ -74,6 +75,7 @@ export const pageDescriptions = {
   clients: ["Kelola logo klien dan mitra yang ditampilkan pada website TERANG.", "Manage client and partner logos displayed on the TERANG website."],
   media: ["Kelola seluruh aset visual website TERANG.", "Manage all visual assets for the TERANG website."],
   seo: ["Kelola visibilitas website TERANG di mesin pencari dan media sosial.", "Manage TERANG’s visibility in search engines and on social media."],
+  invoices: ["Kelola invoice, penerbit, rekening bank, dan pelanggan.", "Manage invoices, issuers, bank accounts, and customers."],
   settings: ["Kelola informasi kontak dan tautan media sosial website TERANG.", "Manage contact information and social media links for the TERANG website."],
   users: ["Kelola akun dan akses anggota tim TERANG.", "Manage accounts and access for the TERANG team."],
   account: ["Kelola informasi profil dan keamanan akun Anda.", "Manage your profile information and account security."],
@@ -86,7 +88,7 @@ export class CmsError extends Error {
 
 export type Envelope<T> = { data: T; meta?: {
   pagination?: { page: number; totalPages: number; total: number };
-  summary?: { total: number; active: number; inactive: number };
+  summary?: { total: number; active: number; inactive: number; unpaidTotal?: number; overdueTotal?: number };
 } };
 
 export async function responseData<T>(body: string, status: number, retryAfter?: string | null): Promise<Envelope<T>> {

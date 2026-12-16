@@ -1,0 +1,138 @@
+// Pure invoice helpers: no imports, only strip-able TypeScript syntax, so that
+// `node --experimental-strip-types` can run them directly in unit tests.
+
+export const MAX_MONEY = 1_000_000_000_000;
+export const MAX_QUANTITY = 100_000;
+
+export type InvoiceStatus = "draft" | "issued" | "paid" | "void";
+
+function requireInteger(value: number, label: string) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+    throw new RangeError(`${label} harus bilangan bulat.`);
+  }
+}
+
+// Quantities use up to two decimals (0.5 day, 1.25 unit) and are scaled to
+// hundredths before multiplying money so the result stays whole rupiah.
+function quantityInHundredths(quantity: number): number {
+  if (typeof quantity !== "number" || !Number.isFinite(quantity)) {
+    throw new RangeError("quantity harus berupa angka.");
+  }
+  const scaled = Math.round(quantity * 100);
+  if (Math.abs(quantity * 100 - scaled) > 1e-6) {
+    throw new RangeError("quantity maksimal 2 angka desimal.");
+  }
+  if (scaled < 1 || quantity > MAX_QUANTITY) {
+    throw new RangeError(`quantity harus 0,01 sampai ${MAX_QUANTITY}.`);
+  }
+  return scaled;
+}
+
+export function isValidQuantity(quantity: number | null): boolean {
+  if (quantity === null) return true;
+  try {
+    quantityInHundredths(quantity);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function lineAmount(quantity: number | null, unitPrice: number): number {
+  const count = quantity === null ? 1 : quantity;
+  requireInteger(unitPrice, "unitPrice");
+  const scaled = quantity === null ? 100 : quantityInHundredths(count);
+  if (unitPrice < 0 || unitPrice > MAX_MONEY) throw new RangeError(`unitPrice harus 0 sampai ${MAX_MONEY}.`);
+  const product = scaled * unitPrice;
+  if (!Number.isSafeInteger(product)) throw new RangeError("Jumlah baris melebihi batas.");
+  const amount = Math.round(product / 100);
+  if (!Number.isSafeInteger(amount)) throw new RangeError("Jumlah baris melebihi batas.");
+  return amount;
+}
+
+export function invoiceTotals(
+  amounts: number[],
+  discountAmount: number,
+  taxAmount: number,
+): { subtotal: number; total: number } {
+  requireInteger(discountAmount, "discountAmount");
+  requireInteger(taxAmount, "taxAmount");
+  if (discountAmount < 0 || discountAmount > MAX_MONEY) throw new RangeError(`discountAmount harus 0 sampai ${MAX_MONEY}.`);
+  if (taxAmount < 0 || taxAmount > MAX_MONEY) throw new RangeError(`taxAmount harus 0 sampai ${MAX_MONEY}.`);
+  let subtotal = 0;
+  for (const amount of amounts) {
+    requireInteger(amount, "amount");
+    if (amount < 0) throw new RangeError("amount tidak boleh negatif.");
+    subtotal += amount;
+    if (!Number.isSafeInteger(subtotal)) throw new RangeError("Subtotal melebihi batas.");
+  }
+  const total = subtotal - discountAmount + taxAmount;
+  if (!Number.isSafeInteger(total)) throw new RangeError("Total melebihi batas.");
+  if (total < 0) throw new RangeError("Total tidak boleh negatif.");
+  return { subtotal, total };
+}
+
+export function formatInvoiceNumber(prefix: string, year: number, sequence: number): string {
+  requireInteger(year, "year");
+  requireInteger(sequence, "sequence");
+  if (sequence < 1) throw new RangeError("sequence harus minimal 1.");
+  return `${prefix}/${year}/${String(sequence).padStart(4, "0")}`;
+}
+
+export function sequenceFromNumber(number: string, prefix: string, year: number): number | null {
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const match = new RegExp(`^${escaped}/${year}/(\\d{4,})$`).exec(number);
+  if (!match) return null;
+  const sequence = Number(match[1]);
+  return Number.isSafeInteger(sequence) && sequence >= 1 ? sequence : null;
+}
+
+function parseIso(iso: string): { year: number; month: number; day: number } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) throw new RangeError(`Tanggal harus YYYY-MM-DD: ${iso}`);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+    throw new RangeError(`Tanggal tidak valid: ${iso}`);
+  }
+  return { year, month, day };
+}
+
+export function isoToDate(iso: string): Date {
+  const { year, month, day } = parseIso(iso);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+export function dateToIso(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function addDays(isoDate: string, days: number): string {
+  requireInteger(days, "days");
+  const { year, month, day } = parseIso(isoDate);
+  return dateToIso(new Date(Date.UTC(year, month - 1, day + days)));
+}
+
+export function todayIso(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+}
+
+export function isOverdue(status: InvoiceStatus, dueDate: string, today: string): boolean {
+  return status === "issued" && dueDate < today;
+}
+
+export function moneyToNumber(value: bigint): number {
+  if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
+    throw new RangeError("Nilai uang melebihi batas bilangan aman.");
+  }
+  return Number(value);
+}

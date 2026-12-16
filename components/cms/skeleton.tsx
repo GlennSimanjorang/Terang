@@ -174,3 +174,14 @@ export function RouteEditorSkeleton() {
     <div className="cms-content-preview-slot"><div className="cms-section-preview"><PreviewSkeleton /></div></div>
   </div>;
 }
+
+export function TableSkeleton({ columns = 6, rows = 5 }: { columns?: number; rows?: number }) {
+  return <SkeletonRegion kind="table" className="cms-table">
+    <table>
+      <thead><tr><Repeat count={columns}>{index => <th key={index}><SkeletonBlock width="62%" /></th>}</Repeat></tr></thead>
+      <tbody><Repeat count={rows}>{rIdx => <tr key={rIdx}>
+        <Repeat count={columns}>{cIdx => <td key={cIdx}><SkeletonBlock width={cIdx === 0 ? "78%" : "64%"} /></td>}</Repeat>
+      </tr>}</Repeat></tbody>
+    </table>
+  </SkeletonRegion>;
+}

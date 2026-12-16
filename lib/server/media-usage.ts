@@ -8,11 +8,14 @@ function containsMedia(value: unknown, mediaId: string, mediaUrl: string) {
 }
 
 export async function findMediaUsage(db: Prisma.TransactionClient, mediaId: string, mediaUrl: string): Promise<string[]> {
-  const [services, projects, gallery, clients, staticRows, versions] = await Promise.all([
+  const [services, projects, gallery, clients, issuers, staticRows, versions] = await Promise.all([
     db.service.count({ where: { mediaId } }),
     db.project.count({ where: { mediaId } }),
     db.galleryItem.count({ where: { mediaId } }),
     db.client.count({ where: { mediaId } }),
+    db.issuer.count({
+      where: { OR: [{ logoMediaId: mediaId }, { signatureMediaId: mediaId }, { footerMediaId: mediaId }] },
+    }),
     db.staticContent.findMany({
       select: { locale: true, draft: true, published: true },
     }),
@@ -26,6 +29,7 @@ export async function findMediaUsage(db: Prisma.TransactionClient, mediaId: stri
   if (projects > 0) references.push(`projects (${projects})`);
   if (gallery > 0) references.push(`gallery (${gallery})`);
   if (clients > 0) references.push(`clients (${clients})`);
+  if (issuers > 0) references.push(`issuers (${issuers})`);
 
   for (const row of staticRows) {
     if (

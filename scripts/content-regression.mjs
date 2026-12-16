@@ -481,7 +481,7 @@ export async function runIsolatedRegression(run = regression, {
     delete env.NODE_ENV;
 
     // Keep development build output and configuration outside the test app.
-    for (const file of ["app", "components", "data", "lib", "locales", "prisma", "sections", "types",
+    for (const file of ["app", "assets", "components", "data", "lib", "locales", "prisma", "sections", "types",
       "public", "package.json", "tsconfig.json", "next.config.ts"]) {
       await cp(join(root, file), join(project, file), {
         recursive: true, filter: (source) => source !== join(root, "public", "uploads"),

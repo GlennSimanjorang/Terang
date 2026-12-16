@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import "../globals.css";
 import "./cms.css";
 import "./content-workspace.css";
+import "./invoice-workspace.css";
 import "./skeleton.css";
 import "./workspace-state.css";
 import { CmsLanguage } from "@/components/cms/core";

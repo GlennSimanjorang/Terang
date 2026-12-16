@@ -1,0 +1,85 @@
+import { z } from "zod";
+import { isoToDate, MAX_MONEY, MAX_QUANTITY } from "@/lib/server/invoice-math";
+
+const isoDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Gunakan format YYYY-MM-DD.").refine((value) => {
+  try {
+    isoToDate(value);
+    return true;
+  } catch {
+    return false;
+  }
+}, "Tanggal tidak valid.");
+
+const optionalIsoDate = z.union([z.literal(""), isoDate]).nullish();
+
+const moneyInt = z.number()
+  .int("Gunakan bilangan bulat.")
+  .min(0, "Nilai tidak boleh negatif.")
+  .max(MAX_MONEY, `Maksimal ${MAX_MONEY}.`);
+
+const quantityNumber = z.number()
+  .finite("Jumlah harus berupa angka.")
+  .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) <= 1e-6, "Jumlah maksimal 2 angka desimal.")
+  .min(0.01, "Minimal 0,01.")
+  .max(MAX_QUANTITY, `Maksimal ${MAX_QUANTITY}.`);
+
+const itemSchema = z.strictObject({
+  description: z.string().trim().min(1, "Deskripsi item wajib diisi.").max(300, "Maksimal 300 karakter."),
+  quantity: quantityNumber.nullish(),
+  unit: z.string().trim().max(20, "Maksimal 20 karakter.").nullish(),
+  unitPrice: moneyInt,
+});
+
+const sectionSchema = z.strictObject({
+  title: z.string().trim().min(1, "Judul bagian wajib diisi.").max(80, "Maksimal 80 karakter."),
+  items: z.array(itemSchema).min(1, "Setiap bagian minimal memiliki 1 item.").max(200, "Maksimal 200 item."),
+});
+
+export const invoiceInputSchema = z.strictObject({
+  issuerId: z.string().trim().min(1, "Penerbit wajib dipilih."),
+  customerId: z.string().trim().min(1, "Pelanggan wajib dipilih."),
+  bankAccountId: z.string().trim().min(1, "Rekening bank wajib dipilih."),
+  issueDate: isoDate,
+  dueDate: optionalIsoDate,
+  projectName: z.string().trim().min(1, "Nama proyek wajib diisi.").max(160, "Maksimal 160 karakter."),
+  projectVenue: z.string().trim().max(160, "Maksimal 160 karakter.").nullish(),
+  projectDate: optionalIsoDate,
+  discountAmount: moneyInt.optional().default(0),
+  taxAmount: moneyInt.optional().default(0),
+  notes: z.string().trim().max(1000, "Maksimal 1000 karakter.").nullish(),
+  sections: z.array(sectionSchema).min(1, "Minimal 1 bagian item.").max(20, "Maksimal 20 bagian.")
+    .superRefine((sections, context) => {
+      const totalItems = sections.reduce((sum, section) => sum + section.items.length, 0);
+      if (totalItems > 200) {
+        context.addIssue({
+          code: "custom",
+          message: "Maksimal 200 item per invoice.",
+        });
+      }
+    }),
+});
+
+export type InvoiceInput = z.infer<typeof invoiceInputSchema>;
+
+export const issueSchema = z.discriminatedUnion("numberMode", [
+  z.strictObject({
+    numberMode: z.literal("auto"),
+  }),
+  z.strictObject({
+    numberMode: z.literal("custom"),
+    number: z.string().trim()
+      .min(1, "Nomor invoice wajib diisi.")
+      .max(60, "Maksimal 60 karakter.")
+      .refine((value) => !/[\u0000-\u001F\u007F]/.test(value), "Nomor tidak boleh mengandung karakter kontrol."),
+  }),
+]);
+
+export type IssueInput = z.infer<typeof issueSchema>;
+
+export const paySchema = z.strictObject({
+  paidAt: optionalIsoDate,
+});
+
+export const voidSchema = z.strictObject({
+  reason: z.string().trim().min(3, "Alasan pembatalan minimal 3 karakter.").max(300, "Maksimal 300 karakter."),
+});

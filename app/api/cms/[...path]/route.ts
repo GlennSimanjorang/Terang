@@ -37,6 +37,19 @@ import * as adminTestimonialsId from "@/app/api/v1/admin/testimonials/[id]/route
 import * as adminUsersId from "@/app/api/v1/admin/users/[id]/route";
 import * as adminUsersIdResendInvite from "@/app/api/v1/admin/users/[id]/resend-invite/route";
 import * as adminUsersIdResetPassword from "@/app/api/v1/admin/users/[id]/reset-password/route";
+import * as adminIssuers from "@/app/api/v1/admin/issuers/route";
+import * as adminIssuersId from "@/app/api/v1/admin/issuers/[id]/route";
+import * as adminIssuersIdSequence from "@/app/api/v1/admin/issuers/[id]/sequence/route";
+import * as adminBankAccounts from "@/app/api/v1/admin/bank-accounts/route";
+import * as adminBankAccountsId from "@/app/api/v1/admin/bank-accounts/[id]/route";
+import * as adminCustomers from "@/app/api/v1/admin/customers/route";
+import * as adminCustomersId from "@/app/api/v1/admin/customers/[id]/route";
+import * as adminInvoices from "@/app/api/v1/admin/invoices/route";
+import * as adminInvoicesId from "@/app/api/v1/admin/invoices/[id]/route";
+import * as adminInvoicesIdIssue from "@/app/api/v1/admin/invoices/[id]/issue/route";
+import * as adminInvoicesIdPay from "@/app/api/v1/admin/invoices/[id]/pay/route";
+import * as adminInvoicesIdVoid from "@/app/api/v1/admin/invoices/[id]/void/route";
+import * as adminInvoicesIdPdf from "@/app/api/v1/admin/invoices/[id]/pdf/route";
 const routes: [RegExp, object][] = [
   [/^admin\/clients$/, adminClients],
   [/^admin\/clients\/reorder$/, adminClientsReorder],
@@ -73,6 +86,19 @@ const routes: [RegExp, object][] = [
   [/^admin\/users\/([^/]+)$/, adminUsersId],
   [/^admin\/users\/([^/]+)\/resend-invite$/, adminUsersIdResendInvite],
   [/^admin\/users\/([^/]+)\/reset-password$/, adminUsersIdResetPassword],
+  [/^admin\/issuers$/, adminIssuers],
+  [/^admin\/issuers\/([^/]+)$/, adminIssuersId],
+  [/^admin\/issuers\/([^/]+)\/sequence$/, adminIssuersIdSequence],
+  [/^admin\/bank-accounts$/, adminBankAccounts],
+  [/^admin\/bank-accounts\/([^/]+)$/, adminBankAccountsId],
+  [/^admin\/customers$/, adminCustomers],
+  [/^admin\/customers\/([^/]+)$/, adminCustomersId],
+  [/^admin\/invoices$/, adminInvoices],
+  [/^admin\/invoices\/([^/]+)$/, adminInvoicesId],
+  [/^admin\/invoices\/([^/]+)\/issue$/, adminInvoicesIdIssue],
+  [/^admin\/invoices\/([^/]+)\/pay$/, adminInvoicesIdPay],
+  [/^admin\/invoices\/([^/]+)\/void$/, adminInvoicesIdVoid],
+  [/^admin\/invoices\/([^/]+)\/pdf$/, adminInvoicesIdPdf],
 ];
 
 type Context = { params: Promise<{ path: string[] }> };
@@ -117,7 +143,12 @@ const handle = withApi<Context>(async (request, { params }) => {
     const routeParams: Record<string, string> = name.startsWith("admin/content/")
       ? { locale: match[1], version: match[2] }
       : { id: match[1] };
-    const forwarded = new Request(request, { headers });
+    const hasBody = method !== "GET" && method !== "HEAD" && request.body !== null;
+    const forwarded = new Request(request.url, {
+      method,
+      headers,
+      ...(hasBody ? { body: request.body, duplex: "half" } : {}),
+    } as RequestInit);
     const previewInput = preview && method === "POST" ? forwarded.clone() : null;
     const response = await handler(forwarded, { params: Promise.resolve(routeParams) });
     response.headers.set("Cache-Control", "no-store");

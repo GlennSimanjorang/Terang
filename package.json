@@ -18,9 +18,11 @@
     "test:regression:content": "node scripts/content-regression.mjs",
     "test:regression:auth": "node scripts/auth-regression.mjs",
     "test:regression:media": "node scripts/media-regression.mjs",
+    "test:regression:invoice": "node scripts/invoice-regression.mjs",
     "test:regression": "node scripts/run-regressions.mjs",
     "test:regression:api": "node scripts/api-consistency-regression.mjs",
-    "test:regression:seed": "node --experimental-strip-types scripts/seed-regression.mjs"
+    "test:regression:seed": "node --experimental-strip-types scripts/seed-regression.mjs",
+    "test:unit:invoice": "node --experimental-strip-types --test scripts/invoice-math.test.mjs scripts/invoice-pdf-model.test.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -30,6 +32,7 @@
     "jose": "^6.2.19",
     "motion": "^14.14.0",
     "next": "16.4.6",
+    "pdfkit": "^0.21.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "resend": "^6.43.2",
@@ -38,6 +41,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "@types/node": "26.6.6",
+    "@types/pdfkit": "^0.17.7",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",

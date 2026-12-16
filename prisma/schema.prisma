@@ -36,6 +36,7 @@ model User {
   contentUpdates StaticContent[]     @relation("ContentUpdatedBy")
   contentPubs    StaticContent[]     @relation("ContentPublishedBy")
   versions       ContentVersion[]
+  invoicesCreated Invoice[]          @relation("InvoiceCreatedBy")
 
   @@index([role, status])
 }
@@ -195,6 +196,9 @@ model Media {
   services    Service[]
   gallery     GalleryItem[]
   clients     Client[]
+  issuerLogos      Issuer[] @relation("IssuerLogo")
+  issuerSignatures Issuer[] @relation("IssuerSignature")
+  issuerFooters    Issuer[] @relation("IssuerFooter")
 
   @@index([folder])
 }
@@ -205,4 +209,146 @@ model Setting {
   socialLinks Json
   whatsappCta Json
   updatedAt   DateTime @updatedAt
+}
+
+enum InvoiceStatus {
+  draft
+  issued
+  paid
+  void
+}
+
+model Issuer {
+  id               String   @id @default(cuid())
+  name             String
+  tagline          String?
+  website          String?
+  contactPhone     String?
+  docCode          String
+  numberPrefix     String   @default("INV")
+  defaultTermsDays Int      @default(7)
+  accentColor      String   @default("#C8FF2E")
+  paperColor       String   @default("#F3F0E8")
+  logoMediaId      String?
+  signatureMediaId String?
+  footerMediaId    String?
+  isArchived       Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  logoMedia      Media?            @relation("IssuerLogo", fields: [logoMediaId], references: [id], onDelete: SetNull)
+  signatureMedia Media?            @relation("IssuerSignature", fields: [signatureMediaId], references: [id], onDelete: SetNull)
+  footerMedia    Media?            @relation("IssuerFooter", fields: [footerMediaId], references: [id], onDelete: SetNull)
+  bankAccounts   BankAccount[]
+  sequences      InvoiceSequence[]
+  invoices       Invoice[]
+}
+
+model BankAccount {
+  id            String   @id @default(cuid())
+  issuerId      String
+  bankName      String
+  accountNumber String
+  accountName   String
+  isDefault     Boolean  @default(false)
+  isArchived    Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  issuer   Issuer    @relation(fields: [issuerId], references: [id], onDelete: Restrict)
+  invoices Invoice[]
+
+  @@index([issuerId, isArchived])
+}
+
+model Customer {
+  id          String   @id @default(cuid())
+  name        String
+  address     String?
+  contactName String?
+  email       String?
+  phone       String?
+  taxId       String?
+  isArchived  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  invoices Invoice[]
+
+  @@index([name])
+}
+
+model InvoiceSequence {
+  issuerId   String
+  year       Int
+  lastNumber Int    @default(0)
+
+  issuer Issuer @relation(fields: [issuerId], references: [id], onDelete: Restrict)
+
+  @@id([issuerId, year])
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  issuerId       String
+  number         String?
+  numberIsCustom Boolean       @default(false)
+  status         InvoiceStatus @default(draft)
+  issueDate      DateTime      @db.Date
+  dueDate        DateTime      @db.Date
+  customerId     String
+  bankAccountId  String
+  projectName    String
+  projectVenue   String?
+  projectDate    DateTime?     @db.Date
+  subtotal       BigInt        @default(0)
+  discountAmount BigInt        @default(0)
+  taxAmount      BigInt        @default(0)
+  total          BigInt        @default(0)
+  notes          String?
+  issuedSnapshot Json?
+  issuedAt       DateTime?
+  paidAt         DateTime?     @db.Date
+  voidedAt       DateTime?
+  voidReason     String?
+  createdById    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  issuer      Issuer           @relation(fields: [issuerId], references: [id], onDelete: Restrict)
+  customer    Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  bankAccount BankAccount      @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
+  createdBy   User?            @relation("InvoiceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  sections    InvoiceSection[]
+
+  @@unique([issuerId, number])
+  @@index([status, dueDate])
+  @@index([customerId])
+}
+
+model InvoiceSection {
+  id        String @id @default(cuid())
+  invoiceId String
+  order     Int    @default(0)
+  title     String
+
+  invoice Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  items   InvoiceItem[]
+
+  @@index([invoiceId, order])
+}
+
+model InvoiceItem {
+  id          String  @id @default(cuid())
+  sectionId   String
+  order       Int     @default(0)
+  description String
+  quantity    Decimal? @db.Decimal(12, 2)
+  unit        String?
+  unitPrice   BigInt
+  amount      BigInt
+
+  section InvoiceSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([sectionId, order])
 }

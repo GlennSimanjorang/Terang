@@ -5,18 +5,26 @@ import { Users } from "@/components/cms/users";
 import { Settings } from "@/components/cms/site-settings";
 import { Collections, type Collection } from "@/components/cms/collections";
 import { MediaLibraryPage } from "@/components/cms/media-library";
+import { InvoiceList } from "@/components/cms/invoices";
+import { InvoiceMasters } from "@/components/cms/invoice-masters";
 import { requireCmsSession } from "@/lib/server/cms-session";
 import { siteUrl } from "@/lib/server/mail";
 import { maxUploadBytes, mediaUploadFormats } from "@/lib/server/media-image";
 import { mediaFolders } from "@/lib/server/media-references";
 
-export default async function Page({ params, searchParams }: { params: Promise<{ module: string }>; searchParams: Promise<{ section?: string; upload?: string; new?: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ module: string }>; searchParams: Promise<{ section?: string; upload?: string; new?: string; tab?: string; id?: string }> }) {
   const { user } = await requireCmsSession();
   const { module } = await params;
   const query = await searchParams;
   const admin = user.role === "admin";
   const identity = { id: user.id, name: user.name, email: user.email, role: user.role, status: user.status };
-  if (!admin && (module === "settings" || module === "users")) redirect("/cms");
+  if (!admin && (module === "settings" || module === "users" || module === "invoices")) redirect("/cms");
+  if (module === "invoices") {
+    if (query.tab === "customers" || query.tab === "issuers") {
+      return <InvoiceMasters tab={query.tab} />;
+    }
+    return <InvoiceList create={query.new === "1"} id={query.id} />;
+  }
   if (module === "content") return query.section ? <ContentEditor key={query.section} initial={query.section} /> : <ContentOverview />;
   if (module === "seo") {
     const configured = process.env.SITE_URL ? URL.parse(siteUrl()) : null;

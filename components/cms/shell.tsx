@@ -12,6 +12,7 @@ import { Icon, externalIcon, moduleIcons } from "./icons";
 const groups: { id: string; en: string; modules: Module[] }[] = [
   { id: "Situs web", en: "Website", modules: ["content", "services", "projects", "gallery", "clients"] },
   { id: "Aset", en: "Assets", modules: ["media"] },
+  { id: "Keuangan", en: "Finance", modules: ["invoices"] },
   { id: "Konfigurasi", en: "Configuration", modules: ["seo", "settings", "users"] },
 ];
 
@@ -181,7 +182,10 @@ export function Shell({ user, children }: { user: User; children: React.ReactNod
     return <nav id={desktop ? "cms-navigation" : "cms-mobile-navigation"} className="cms-navigation"
       onScroll={desktop ? followScroll : undefined} aria-label={t("Navigasi utama", "Main navigation")}>
       {nav("overview")}
-      {groups.map(group => <div key={group.en}><p>{t(group.id, group.en)}</p>{group.modules.filter(module => user.role === "admin" || !["settings", "users"].includes(module)).map(nav)}</div>)}
+      {groups.map(group => {
+        const visible = group.modules.filter(module => user.role === "admin" || !["settings", "users", "invoices"].includes(module));
+        return visible.length ? <div key={group.en}><p>{t(group.id, group.en)}</p>{visible.map(nav)}</div> : null;
+      })}
       <div className="cms-nav-bottom">{nav("account")}<a href={"/" + locale} target="_blank" rel="noreferrer" aria-label={viewWebsite} {...tipEvents(viewWebsite, desktop)}><Icon path={externalIcon} /><span>{viewWebsite}</span></a></div>
     </nav>;
   }

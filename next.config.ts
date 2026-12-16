@@ -2,6 +2,11 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  serverExternalPackages: ["pdfkit"],
+  outputFileTracingIncludes: {
+    "/api/v1/admin/invoices/[id]/pdf": ["./assets/fonts/invoice/**"],
+    "/api/cms/[...path]": ["./assets/fonts/invoice/**"],
+  },
   logging: { incomingRequests: { ignore: [/^\/(?:cms\/)?(?:accept-invite|reset-password)(?:[/?]|$)/, /^\/api\/preview(?:[/?]|$)/] } },
   images: { qualities: [75, 80, 82, 85, 88] },
   async redirects() {

@@ -1071,3 +1071,37 @@ Contract discrepancy classifications: outdated exact-dictionary claim and old �
 The following are pending product decisions only, not approved implementation requirements or existing API fields. Confirm product scope before changing a model or contract:
 
 - Should the company brand logo/wordmark be CMS-managed? Header currently imports local brand assets and the API has no brand-logo field.
+
+---
+
+## 15. Invoice (khusus admin)
+
+Seluruh endpoint invoice, penerbit (`issuers`), rekening bank (`bank-accounts`), dan pelanggan (`customers`) hanya dapat diakses oleh peran `admin` (`editor` mendapat `403 FORBIDDEN`). Tidak ada endpoint publik, tidak memicu `triggerRevalidate`, dan tidak masuk DTO `/api/v1/content`. Semua endpoint juga tersedia melalui BFF `/api/cms/admin/*`.
+
+### 15.1 Inventaris Endpoint
+
+| Method dan path | Request utama / query | Sukses |
+|---|---|---|
+| `GET /api/v1/admin/issuers` | `?includeArchived=true\|false` (default `false`) | `200` array `IssuerDto` |
+| `POST /api/v1/admin/issuers` | `{name, docCode, numberPrefix?, defaultTermsDays?, accentColor?, paperColor?, tagline?, website?, contactPhone?, logoMediaId?, signatureMediaId?, footerMediaId?}` | `201` `IssuerDto` |
+| `GET,PUT /api/v1/admin/issuers/:id` | Partial issuer + `isArchived?` | `200` `IssuerDto` |
+| `GET,PUT /api/v1/admin/issuers/:id/sequence` | PUT `{year, nextNumber}` (`2000–2100`, `>= 1`) | `200` array / `{year, lastNumber, nextNumber}` |
+| `GET,POST /api/v1/admin/bank-accounts` | GET `?issuerId=&includeArchived=`; POST `{issuerId, bankName, accountNumber, accountName, isDefault?}` | `200` / `201` `BankAccountDto` |
+| `GET,PUT /api/v1/admin/bank-accounts/:id` | Partial bank account + `isArchived?` (tanpa `issuerId`) | `200` `BankAccountDto` |
+| `GET,POST /api/v1/admin/customers` | GET `?q=&includeArchived=&page=&limit=` (default 20, maks 100); POST `{name, address?, contactName?, email?, phone?, taxId?}` | `200` / `201` `CustomerDto` |
+| `GET,PUT /api/v1/admin/customers/:id` | Partial customer + `isArchived?` | `200` `CustomerDto` |
+| `GET,POST /api/v1/admin/invoices` | GET `?status=&issuerId=&customerId=&overdue=true\|false&q=&page=&limit=`; POST draft payload | `200` / `201` `InvoiceDto` |
+| `GET,PUT,DELETE /api/v1/admin/invoices/:id` | PUT/DELETE hanya untuk status `draft` | `200` `InvoiceDto` / `{deleted:true}` |
+| `POST /api/v1/admin/invoices/:id/issue` | `{numberMode: "auto"}` atau `{numberMode: "custom", number}` | `200` `InvoiceDto` |
+| `POST /api/v1/admin/invoices/:id/pay` | `{paidAt?}` (YYYY-MM-DD, default hari ini `Asia/Jakarta`) | `200` `InvoiceDto` |
+| `POST /api/v1/admin/invoices/:id/void` | `{reason}` (3–300 karakter) | `200` `InvoiceDto` |
+| `GET /api/v1/admin/invoices/:id/pdf` | — | `200` `application/pdf`, `Cache-Control: no-store` |
+
+### 15.2 Aturan Bisnis, Penomoran, Snapshot, dan PDF
+
+- **Uang & Kalkulasi:** Rupiah bulat (`BigInt` di database, `number` di DTO), batas `MAX_MONEY = 1_000_000_000_000`, `quantity` opsional (`null` dihitung `1` dan kosong di PDF; bila diisi `0,01–100000` dengan maksimal 2 angka desimal). Server selalu menghitung ulang `amount` (`quantity × unitPrice`, dibulatkan ke rupiah terdekat), `subtotal`, dan `total`; total negatif atau uang desimal ditolak `422 VALIDATION_ERROR`.
+- **Tanggal:** Format `YYYY-MM-DD` (`@db.Date`), zona acuan `Asia/Jakarta`. `dueDate` kosong otomatis `issueDate + issuer.defaultTermsDays`. `overdue` tidak disimpan, diturunkan dari `status === "issued" && dueDate < todayIso()`.
+- **Status & Transisi:** `draft` → `issued` → `paid` → `void` (atau `issued` → `void`). Transisi lain menghasilkan `409 INVALID_STATUS_TRANSITION`. `PUT` dan `DELETE` pada invoice non-draft menghasilkan `409 INVOICE_NOT_DRAFT`.
+- **Penomoran:** Format `{numberPrefix}/{tahun}/{urut 4 digit}` (tahun dari `issueDate`), unik per `(issuerId, number)`. Counter per `(issuerId, year)` dikunci barisnya (`FOR UPDATE`) saat issue. Nomor duplikat menghasilkan `409 NUMBER_EXISTS`. Nomor yang pernah terbit (termasuk `void`) tidak dipakai ulang.
+- **Snapshot & PDF:** Saat `issue`, `issuedSnapshot` membekukan data `issuer`, `billTo`, dan `payment`; PDF invoice terbit/lunas/batal selalu membaca snapshot tersebut. Gambar logo, tanda tangan, dan footer issuer (hanya PNG/JPEG dari folder media `invoices`) dibaca dari media terkini; font TTF OFL dimuat dari `assets/fonts/invoice/`.
+

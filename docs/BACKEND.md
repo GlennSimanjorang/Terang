@@ -15,12 +15,13 @@ Backend menggunakan Next.js Route Handlers, TypeScript, Prisma, dan PostgreSQL. 
 | `lib/server/content.ts`, `content-admin.ts`, `content-store.ts`, `defaults.ts` | Public DTO assembly, strict content validation, publication/version lifecycle, seeded defaults. |
 | `lib/server/collections.ts` | Collection schemas, DTO translation, transactional ordering. |
 | `lib/server/media-image.ts`, `media-references.ts`, `media-usage.ts`, `media-storage.ts` | Image decode/limits, reference locks, usage protection, managed file I/O. |
+| `lib/server/invoice-math.ts`, `invoice-format.ts`, `invoice-pdf-model.ts`, `invoice-masters.ts`, `invoice-schemas.ts`, `invoices.ts`, `invoice-pdf.ts` | Logika murni invoice, schema/DTO master & invoice, transaksi penomoran, dan render PDF (`pdfkit`). |
 | `lib/server/settings.ts`, `revalidate.ts`, `query.ts` | Settings DTO, signed invalidation webhook, query validation. |
 | `prisma/schema.prisma`, `prisma/migrations/` | PostgreSQL schema and incremental migrations. |
 | `prisma/seed.ts`, `lib/server/seed-config.ts` | Idempotent initial content/media/settings/admin seed. |
 | `scripts/*-regression.mjs` | Isolated integration and concurrency regression suites. |
 
-Current schema contains `User`, `Session`, `PasswordResetToken`, `StaticContent`, `ContentVersion`, `Service`, `Project`, `GalleryItem`, `Client`, `Testimonial`, `Media`, and `Setting`. Migrations include the initial schema and 20261208000000_cms_service_and_media. The CMS migration adds nullable Service.mediaId and Media.originalFilename without backfilling existing records.
+Current schema contains `User`, `Session`, `PasswordResetToken`, `StaticContent`, `ContentVersion`, `Service`, `Project`, `GalleryItem`, `Client`, `Testimonial`, `Media`, `Setting`, `Issuer`, `BankAccount`, `Customer`, `InvoiceSequence`, `Invoice`, `InvoiceSection`, and `InvoiceItem` (with `InvoiceStatus`). Migrations include the initial schema, `20261208000000_cms_service_and_media`, and `20261214000000_invoices`. The CMS migration adds nullable Service.mediaId and Media.originalFilename without backfilling existing records.
 
 ## Requirements and local environment
 
@@ -169,5 +170,6 @@ For a visual comparison, serve a pre-CMS checkout on a separate loopback port an
 - The Phase 00.2 individual test matrix is not available; only aggregate totals/findings were recoverable.
 - Landing reads the same server DTO as the public API. Verify externally managed CDN behavior before production rollout.
 - The company wordmark is a bundled asset. Testimonial management is available in the CMS.
+- Invoice PDF rendering uses `pdfkit` (`serverExternalPackages: ["pdfkit"]` and `outputFileTracingIncludes` for `assets/fonts/invoice/**` in `next.config.ts`). Server-side PDF rendering has been verified on Windows only and has not yet been tested in Docker/Linux.
 
 See [API_CONTRACT.md §13](API_CONTRACT.md#13-known-limitations-and-follow-up) for severity and follow-up detail. Do not mark these deferred items as implemented until verified.

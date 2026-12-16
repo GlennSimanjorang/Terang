@@ -4,6 +4,7 @@ const suites = [
   { file: "content-regression.mjs", flags: [] },
   { file: "auth-regression.mjs", flags: [] },
   { file: "media-regression.mjs", flags: [] },
+  { file: "invoice-regression.mjs", flags: [] },
   { file: "api-consistency-regression.mjs", flags: [] },
   { file: "seed-regression.mjs", flags: ["--experimental-strip-types"] },
 ];

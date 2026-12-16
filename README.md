@@ -23,4 +23,4 @@ Buka http://localhost:3000. Untuk menghentikan container, jalankan `docker compo
 
 ## Backend & CMS
 
-Implementasi API sesuai `api_contract.md` (Prisma + PostgreSQL) dijelaskan di [BACKEND.md](./BACKEND.md).
+Implementasi API sesuai [`docs/API_CONTRACT.md`](./docs/API_CONTRACT.md) (Prisma + PostgreSQL) dijelaskan di [docs/BACKEND.md](./docs/BACKEND.md). Seluruh dokumentasi proyek ada di folder [`docs/`](./docs).

@@ -7,7 +7,7 @@ import { LoadError, NoResults, WorkspaceState, retryableLoad } from "./workspace
 import { Icon } from "./icons";
 
 export type Media = { id: string; url: string; originalFilename?: string | null; width: number; height: number; mimeType: string; size: number; folder: string; createdAt: string };
-const folders = ["hero", "introduction", "capabilities", "services", "projects", "gallery", "clients", "contact"];
+const folders = ["hero", "introduction", "capabilities", "services", "projects", "gallery", "clients", "contact", "invoices"];
 type Upload = { id: number; file: File; percent?: number; status: "running" | "done" | "failed"; error?: unknown };
 
 export function mediaName(item: Media) {
@@ -17,6 +17,7 @@ export function mediaName(item: Media) {
 const folderLabels: Record<string, readonly [string, string]> = {
   hero: ["Hero", "Hero"], introduction: ["Pengantar", "Introduction"], capabilities: ["Kapabilitas", "Capabilities"],
   services: labels.services, projects: labels.projects, gallery: labels.gallery, clients: labels.clients, contact: ["Kontak", "Contact"],
+  invoices: ["Invoice", "Invoices"],
 };
 
 export function folderName(folder: string, locale: Locale) {
