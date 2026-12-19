@@ -9,6 +9,10 @@ import { addDays, invoiceTotals, isValidQuantity, lineAmount, todayIso, type Inv
 import {
   buildInvoicePdfModel,
   INVOICE_DEFAULT_ACCENT,
+  INVOICE_DEFAULT_FOOTER_HEIGHT,
+  INVOICE_DEFAULT_FOOTER_WIDTH,
+  INVOICE_DEFAULT_LOGO_HEIGHT,
+  INVOICE_DEFAULT_LOGO_WIDTH,
   INVOICE_DEFAULT_PAPER,
   type InvoicePdfModel,
 } from "@/lib/server/invoice-pdf-model";
@@ -30,6 +34,10 @@ export type InvoiceSummaryDto = {
   discountAmount: number;
   taxAmount: number;
   total: number;
+  logoWidth: number | null;
+  logoHeight: number | null;
+  footerWidth: number | null;
+  footerHeight: number | null;
   notes: string | null;
   overdue: boolean;
   issuedAt: string | null;
@@ -43,7 +51,12 @@ export type InvoiceSummaryDto = {
 };
 
 export type InvoiceDto = InvoiceSummaryDto & {
-  issuer: InvoiceSummaryDto["issuer"] & { numberPrefix: string };
+  issuer: InvoiceSummaryDto["issuer"] & {
+    numberPrefix: string;
+    logoMediaId: string | null;
+    signatureMediaId: string | null;
+    footerMediaId: string | null;
+  };
   preview: InvoicePdfModel;
   sections: Array<{
     id: string;
@@ -89,6 +102,10 @@ type FormSnapshotInput = {
   projectDate: string;
   discountAmount: string;
   taxAmount: string;
+  logoWidth: number | null;
+  logoHeight: number | null;
+  footerWidth: number | null;
+  footerHeight: number | null;
   notes: string;
   sections: SectionDraft[];
 };
@@ -162,6 +179,9 @@ function fieldPathToId(formId: string, path: string): string | undefined {
 
 const emptyItem = (): ItemDraft => ({ description: "", quantity: "", unit: "", unitPrice: "0" });
 
+// Default VAT rate. Kept in one place so the live recompute and the button agree.
+const PPN_RATE = 0.11;
+
 function safeInt(value: string, fallback = 0): number {
   const num = Number(value);
   return Number.isSafeInteger(num) && num >= 0 ? num : fallback;
@@ -180,6 +200,10 @@ export function buildDraftPreviewModel(params: {
   projectDate: string;
   discountAmount: string;
   taxAmount: string;
+  logoWidth?: number | null;
+  logoHeight?: number | null;
+  footerWidth?: number | null;
+  footerHeight?: number | null;
   notes: string;
   sections: SectionDraft[];
   rowAmounts: number[][];
@@ -217,6 +241,10 @@ export function buildDraftPreviewModel(params: {
     discountAmount: discount,
     taxAmount: tax,
     total,
+    logoWidth: params.logoWidth ?? null,
+    logoHeight: params.logoHeight ?? null,
+    footerWidth: params.footerWidth ?? null,
+    footerHeight: params.footerHeight ?? null,
     notes: params.notes.trim() || null,
     issuedSnapshot: null,
     issuer: {
@@ -227,6 +255,10 @@ export function buildDraftPreviewModel(params: {
       docCode: params.issuer?.docCode ?? "TRG",
       accentColor: params.issuer?.accentColor ?? INVOICE_DEFAULT_ACCENT,
       paperColor: params.issuer?.paperColor ?? INVOICE_DEFAULT_PAPER,
+      logoWidth: params.issuer?.logoWidth ?? INVOICE_DEFAULT_LOGO_WIDTH,
+      logoHeight: params.issuer?.logoHeight ?? INVOICE_DEFAULT_LOGO_HEIGHT,
+      footerWidth: params.issuer?.footerWidth ?? INVOICE_DEFAULT_FOOTER_WIDTH,
+      footerHeight: params.issuer?.footerHeight ?? INVOICE_DEFAULT_FOOTER_HEIGHT,
     },
     customer: {
       name: params.customer?.name ?? params.labels.customerPlaceholder,
@@ -292,6 +324,13 @@ export function InvoiceForm({
   const [projectDate, setProjectDate] = useState(invoice?.projectDate ?? "");
   const [discountAmount, setDiscountAmount] = useState(String(invoice?.discountAmount ?? 0));
   const [taxAmount, setTaxAmount] = useState(String(invoice?.taxAmount ?? 0));
+  const [taxAuto, setTaxAuto] = useState(false);
+  // NULL means "follow the issuer's logo limits"; resizing the logo in the
+  // preview stores an explicit per-invoice override.
+  const [logoWidth, setLogoWidth] = useState<number | null>(invoice?.logoWidth ?? null);
+  const [logoHeight, setLogoHeight] = useState<number | null>(invoice?.logoHeight ?? null);
+  const [footerWidth, setFooterWidth] = useState<number | null>(invoice?.footerWidth ?? null);
+  const [footerHeight, setFooterHeight] = useState<number | null>(invoice?.footerHeight ?? null);
   const [notes, setNotes] = useState(invoice?.notes ?? "");
   const [sections, setSections] = useState<SectionDraft[]>(() =>
     invoice?.sections.length
@@ -328,6 +367,10 @@ export function InvoiceForm({
     projectDate,
     discountAmount,
     taxAmount,
+    logoWidth,
+    logoHeight,
+    footerWidth,
+    footerHeight,
     notes,
     sections,
   });
@@ -373,6 +416,10 @@ export function InvoiceForm({
             projectDate,
             discountAmount,
             taxAmount,
+            logoWidth,
+            logoHeight,
+            footerWidth,
+            footerHeight,
             notes,
             sections,
           }));
@@ -502,6 +549,10 @@ export function InvoiceForm({
               projectDate,
               discountAmount,
               taxAmount,
+              logoWidth,
+              logoHeight,
+              footerWidth,
+              footerHeight,
               notes,
               sections,
             }));
@@ -571,10 +622,18 @@ export function InvoiceForm({
     rowAmounts.push(secAmounts);
   }
 
+  const amountsValid = allAmounts.length > 0 && !rowAmounts.flat().some(Number.isNaN);
+  const previewSubtotal = amountsValid ? allAmounts.reduce((sum, amount) => sum + amount, 0) : null;
+  // While "PPN 11%" is active the tax is derived from the live taxable base,
+  // so editing a line item or the discount never leaves a stale amount behind.
+  const autoTaxAmount = previewSubtotal === null
+    ? null
+    : String(Math.round(Math.max(0, previewSubtotal - safeInt(discountAmount, 0)) * PPN_RATE));
+  const effectiveTaxAmount = taxAuto && autoTaxAmount !== null ? autoTaxAmount : taxAmount;
   let previewTotals: { subtotal: number; total: number } | null = null;
-  if (allAmounts.length && !rowAmounts.flat().some(Number.isNaN)) {
+  if (amountsValid) {
     try {
-      previewTotals = invoiceTotals(allAmounts, Number(discountAmount || "0"), Number(taxAmount || "0"));
+      previewTotals = invoiceTotals(allAmounts, Number(discountAmount || "0"), Number(effectiveTaxAmount || "0"));
     } catch {
       previewTotals = null;
     }
@@ -591,7 +650,11 @@ export function InvoiceForm({
     projectVenue,
     projectDate,
     discountAmount,
-    taxAmount,
+    taxAmount: effectiveTaxAmount,
+    logoWidth,
+    logoHeight,
+    footerWidth,
+    footerHeight,
     notes,
     sections,
     rowAmounts,
@@ -611,8 +674,7 @@ export function InvoiceForm({
 
   function applyPpn() {
     if (!previewTotals) return;
-    const base = Math.max(0, previewTotals.subtotal - safeInt(discountAmount, 0));
-    setTaxAmount(String(Math.round(base * 0.11)));
+    setTaxAuto(true);
   }
 
   function moveSection(index: number, delta: -1 | 1) {
@@ -741,7 +803,11 @@ export function InvoiceForm({
         projectVenue: projectVenue.trim() || null,
         projectDate: projectDate.trim() || null,
         discountAmount: Number(discountAmount || "0"),
-        taxAmount: Number(taxAmount || "0"),
+        taxAmount: Number(effectiveTaxAmount || "0"),
+        logoWidth,
+        logoHeight,
+        footerWidth,
+        footerHeight,
         notes: notes.trim() || null,
         sections: sections.map((sec) => ({
           title: sec.title.trim(),
@@ -1174,6 +1240,7 @@ export function InvoiceForm({
                     type="button"
                     className="cms-button cms-invoice-ppn-btn"
                     disabled={!previewTotals}
+                    aria-pressed={taxAuto}
                     onClick={applyPpn}
                     title={t("Hitung 11% dari subtotal setelah diskon", "Calculate 11% of the subtotal after discount")}
                   >
@@ -1182,11 +1249,22 @@ export function InvoiceForm({
                 </div>
                 <RupiahInput
                   id={`${formId}-taxAmount`}
-                  value={taxAmount}
+                  value={effectiveTaxAmount}
                   invalid={fieldErrors.has("taxAmount")}
                   describedBy={fieldErrors.has("taxAmount") ? `${formId}-taxAmount-err` : undefined}
-                  onChange={setTaxAmount}
+                  onChange={(value) => {
+                    setTaxAuto(false);
+                    setTaxAmount(value);
+                  }}
                 />
+                {taxAuto && (
+                  <small className="cms-field-hint">
+                    {t(
+                      "Pajak dihitung otomatis 11% dari subtotal setelah diskon.",
+                      "Tax follows 11% of the subtotal after discount.",
+                    )}
+                  </small>
+                )}
                 {fieldErrors.get("taxAmount") && (
                   <small role="alert" id={`${formId}-taxAmount-err`} className="cms-field-issue">{fieldErrors.get("taxAmount")}</small>
                 )}
@@ -1218,6 +1296,14 @@ export function InvoiceForm({
             }}
             status={invoice?.status ?? "draft"}
             overdue={invoice?.overdue}
+            onLogoResize={(width, height) => {
+              setLogoWidth(width);
+              setLogoHeight(height);
+            }}
+            onFooterResize={(width, height) => {
+              setFooterWidth(width);
+              setFooterHeight(height);
+            }}
           />
         </div>
       </div>

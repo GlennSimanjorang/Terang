@@ -18,6 +18,10 @@ function fixtureSource({
     discountAmount: 0n,
     taxAmount: 0n,
     total: 17250000n,
+    logoWidth: null,
+    logoHeight: null,
+    footerWidth: live.footerWidth ?? null,
+    footerHeight: live.footerHeight ?? null,
     notes: null,
     issuedSnapshot: snapshot,
     issuer: {
@@ -61,9 +65,10 @@ test("model for the INV/2026/0003 fixture", () => {
   assert.equal(m.sections[0].numberLabel, "01");
   assert.equal(m.project.detail, "Fixture Hall 2 Des 2026");
   assert.equal(m.sections[0].rows[0].quantity, "");
-  assert.equal(m.sections[0].rows[2].unitPrice, "Rp375.000");
-  assert.equal(m.sections[0].rows[2].amount, "Rp750.000");
-  assert.equal(m.total, "Rp17.250.000");
+  assert.equal(m.sections[0].rows[2].unitPrice, "Rp 375.000");
+  assert.equal(m.sections[0].rows[2].amount, "Rp 750.000");
+  assert.equal(m.subtotal, "Rp17.250.000");
+  assert.equal(m.total, "IDR17.250.000");
   assert.equal(m.discount, null);
   assert.equal(m.tax, null);
 });
@@ -90,4 +95,19 @@ test("RF5 snapshot wins over live master data", () => {
     }),
   );
   assert.equal(m.billTo.name, "Frozen");
+});
+
+test("footer size uses per-invoice override and issued snapshot", () => {
+  assert.equal(buildInvoicePdfModel(fixtureSource()).issuer.footerWidth, 220);
+  assert.equal(buildInvoicePdfModel(fixtureSource()).issuer.footerHeight, 34);
+  const overridden = buildInvoicePdfModel(fixtureSource({ live: { footerWidth: 300, footerHeight: 60 } }));
+  assert.equal(overridden.issuer.footerWidth, 300);
+  assert.equal(overridden.issuer.footerHeight, 60);
+  const snapped = buildInvoicePdfModel(
+    fixtureSource({
+      snapshot: { issuer: { footerWidth: 260, footerHeight: 48 } },
+    }),
+  );
+  assert.equal(snapped.issuer.footerWidth, 260);
+  assert.equal(snapped.issuer.footerHeight, 48);
 });

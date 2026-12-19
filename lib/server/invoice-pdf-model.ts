@@ -2,6 +2,10 @@
 
 export const INVOICE_DEFAULT_ACCENT = "#C8FF2E";
 export const INVOICE_DEFAULT_PAPER = "#F3F0E8";
+export const INVOICE_DEFAULT_LOGO_WIDTH = 230;
+export const INVOICE_DEFAULT_LOGO_HEIGHT = 44;
+export const INVOICE_DEFAULT_FOOTER_WIDTH = 220;
+export const INVOICE_DEFAULT_FOOTER_HEIGHT = 34;
 
 export type InvoicePdfModel = {
   docCode: string;
@@ -15,6 +19,10 @@ export type InvoicePdfModel = {
     contactPhone: string | null;
     accentColor: string;
     paperColor: string;
+    logoWidth: number;
+    logoHeight: number;
+    footerWidth: number;
+    footerHeight: number;
   };
   billTo: {
     name: string;
@@ -57,6 +65,10 @@ type SnapshotShape = {
     docCode?: string;
     accentColor?: string;
     paperColor?: string;
+    logoWidth?: number;
+    logoHeight?: number;
+    footerWidth?: number;
+    footerHeight?: number;
   };
   billTo?: {
     name?: string;
@@ -80,6 +92,10 @@ export type PdfSource = {
   discountAmount: bigint | number;
   taxAmount: bigint | number;
   total: bigint | number;
+  logoWidth: number | null;
+  logoHeight: number | null;
+  footerWidth: number | null;
+  footerHeight: number | null;
   notes: string | null;
   issuedSnapshot: unknown;
   issuer: {
@@ -90,6 +106,10 @@ export type PdfSource = {
     docCode: string;
     accentColor: string;
     paperColor: string;
+    logoWidth?: number | null;
+    logoHeight?: number | null;
+    footerWidth?: number | null;
+    footerHeight?: number | null;
   };
   customer: {
     name: string;
@@ -124,10 +144,23 @@ function toNum(value: bigint | number): number {
   return num;
 }
 
+function groupThousands(value: number): string {
+  return Math.trunc(Math.abs(value)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+// Totals block: "Rp17.250.000"
 function rupiah(value: number): string {
-  const sign = value < 0 ? "-" : "";
-  const formatted = Math.trunc(Math.abs(value)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return `${sign}Rp${formatted}`;
+  return `${value < 0 ? "-" : ""}Rp${groupThousands(value)}`;
+}
+
+// Table rows: "Rp 6.000.000"
+function rupiahSpaced(value: number): string {
+  return `${value < 0 ? "-" : ""}Rp ${groupThousands(value)}`;
+}
+
+// Grand total: "IDR17.250.000"
+function idr(value: number): string {
+  return `${value < 0 ? "-" : ""}IDR${groupThousands(value)}`;
 }
 
 function formatQuantity(value: number | string | { toString(): string } | null): string {
@@ -161,6 +194,10 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
     contactPhone: snap?.issuer?.contactPhone !== undefined ? snap.issuer.contactPhone : source.issuer.contactPhone,
     accentColor: snap?.issuer?.accentColor ?? source.issuer.accentColor,
     paperColor: snap?.issuer?.paperColor ?? source.issuer.paperColor,
+    logoWidth: source.logoWidth ?? snap?.issuer?.logoWidth ?? source.issuer.logoWidth ?? INVOICE_DEFAULT_LOGO_WIDTH,
+    logoHeight: source.logoHeight ?? snap?.issuer?.logoHeight ?? source.issuer.logoHeight ?? INVOICE_DEFAULT_LOGO_HEIGHT,
+    footerWidth: source.footerWidth ?? snap?.issuer?.footerWidth ?? source.issuer.footerWidth ?? INVOICE_DEFAULT_FOOTER_WIDTH,
+    footerHeight: source.footerHeight ?? snap?.issuer?.footerHeight ?? source.issuer.footerHeight ?? INVOICE_DEFAULT_FOOTER_HEIGHT,
   };
   const docCode = snap?.issuer?.docCode ?? source.issuer.docCode;
 
@@ -202,14 +239,14 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
         description: item.description,
         quantity: formatQuantity(item.quantity),
         unit: item.unit?.trim() || "",
-        unitPrice: rupiah(toNum(item.unitPrice)),
-        amount: rupiah(toNum(item.amount)),
+        unitPrice: rupiahSpaced(toNum(item.unitPrice)),
+        amount: rupiahSpaced(toNum(item.amount)),
       })),
     })),
     subtotal: rupiah(toNum(source.subtotal)),
     discount: discountVal > 0 ? rupiah(discountVal) : null,
     tax: taxVal > 0 ? rupiah(taxVal) : null,
-    total: rupiah(toNum(source.total)),
+    total: idr(toNum(source.total)),
     payment: {
       bankName: paymentBank.bankName,
       accountNumber: paymentBank.accountNumber,

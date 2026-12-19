@@ -230,8 +230,12 @@ model Issuer {
   accentColor      String   @default("#C8FF2E")
   paperColor       String   @default("#F3F0E8")
   logoMediaId      String?
+  logoWidth        Int      @default(230)
+  logoHeight       Int      @default(44)
   signatureMediaId String?
   footerMediaId    String?
+  footerWidth      Int      @default(220)
+  footerHeight     Int      @default(34)
   isArchived       Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
@@ -306,6 +310,10 @@ model Invoice {
   taxAmount      BigInt        @default(0)
   total          BigInt        @default(0)
   notes          String?
+  logoWidth      Int?
+  logoHeight     Int?
+  footerWidth    Int?
+  footerHeight   Int?
   issuedSnapshot Json?
   issuedAt       DateTime?
   paidAt         DateTime?     @db.Date

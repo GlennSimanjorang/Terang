@@ -17,6 +17,26 @@ const moneyInt = z.number()
   .min(0, "Nilai tidak boleh negatif.")
   .max(MAX_MONEY, `Maksimal ${MAX_MONEY}.`);
 
+const logoWidthNumber = z.number()
+  .int("Gunakan bilangan bulat.")
+  .min(40, "Lebar logo minimal 40 pt.")
+  .max(340, "Lebar logo maksimal 340 pt.");
+
+const logoHeightNumber = z.number()
+  .int("Gunakan bilangan bulat.")
+  .min(16, "Tinggi logo minimal 16 pt.")
+  .max(120, "Tinggi logo maksimal 120 pt.");
+
+const footerWidthNumber = z.number()
+  .int("Gunakan bilangan bulat.")
+  .min(40, "Lebar footer minimal 40 pt.")
+  .max(340, "Lebar footer maksimal 340 pt.");
+
+const footerHeightNumber = z.number()
+  .int("Gunakan bilangan bulat.")
+  .min(16, "Tinggi footer minimal 16 pt.")
+  .max(80, "Tinggi footer maksimal 80 pt.");
+
 const quantityNumber = z.number()
   .finite("Jumlah harus berupa angka.")
   .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) <= 1e-6, "Jumlah maksimal 2 angka desimal.")
@@ -46,6 +66,10 @@ export const invoiceInputSchema = z.strictObject({
   projectDate: optionalIsoDate,
   discountAmount: moneyInt.optional().default(0),
   taxAmount: moneyInt.optional().default(0),
+  logoWidth: logoWidthNumber.nullish(),
+  logoHeight: logoHeightNumber.nullish(),
+  footerWidth: footerWidthNumber.nullish(),
+  footerHeight: footerHeightNumber.nullish(),
   notes: z.string().trim().max(1000, "Maksimal 1000 karakter.").nullish(),
   sections: z.array(sectionSchema).min(1, "Minimal 1 bagian item.").max(20, "Maksimal 20 bagian.")
     .superRefine((sections, context) => {

@@ -16,8 +16,12 @@ const issuerShape = {
   accentColor: z.string().trim().regex(hexColor, "Gunakan warna heksadesimal seperti #C8FF2E."),
   paperColor: z.string().trim().regex(hexColor, "Gunakan warna heksadesimal seperti #F3F0E8."),
   logoMediaId: mediaId,
+  logoWidth: z.number().int("Gunakan bilangan bulat.").min(40, "Minimal 40.").max(340, "Maksimal 340."),
+  logoHeight: z.number().int("Gunakan bilangan bulat.").min(16, "Minimal 16.").max(120, "Maksimal 120."),
   signatureMediaId: mediaId,
   footerMediaId: mediaId,
+  footerWidth: z.number().int("Gunakan bilangan bulat.").min(40, "Minimal 40.").max(340, "Maksimal 340."),
+  footerHeight: z.number().int("Gunakan bilangan bulat.").min(16, "Minimal 16.").max(80, "Maksimal 80."),
 };
 
 // Only name and docCode are required on create; the other fields fall back to database defaults.
@@ -27,6 +31,10 @@ export const issuerCreateSchema = z.strictObject({
   defaultTermsDays: issuerShape.defaultTermsDays.optional(),
   accentColor: issuerShape.accentColor.optional(),
   paperColor: issuerShape.paperColor.optional(),
+  logoWidth: issuerShape.logoWidth.optional(),
+  logoHeight: issuerShape.logoHeight.optional(),
+  footerWidth: issuerShape.footerWidth.optional(),
+  footerHeight: issuerShape.footerHeight.optional(),
 });
 
 export const issuerUpdateSchema = z.strictObject({ ...issuerShape, isArchived: z.boolean() }).partial();
@@ -47,8 +55,12 @@ type IssuerWrite = Partial<{
   accentColor: string;
   paperColor: string;
   logoMediaId: string | null;
+  logoWidth: number;
+  logoHeight: number;
   signatureMediaId: string | null;
   footerMediaId: string | null;
+  footerWidth: number;
+  footerHeight: number;
   isArchived: boolean;
 }>;
 
@@ -66,8 +78,12 @@ export function issuerData(body: IssuerWrite) {
     accentColor: body.accentColor,
     paperColor: body.paperColor,
     logoMediaId: body.logoMediaId,
+    logoWidth: body.logoWidth,
+    logoHeight: body.logoHeight,
     signatureMediaId: body.signatureMediaId,
     footerMediaId: body.footerMediaId,
+    footerWidth: body.footerWidth,
+    footerHeight: body.footerHeight,
     isArchived: body.isArchived,
   };
 }
@@ -94,8 +110,12 @@ export function issuerDto(row: Issuer) {
     accentColor: row.accentColor,
     paperColor: row.paperColor,
     logoMediaId: row.logoMediaId,
+    logoWidth: row.logoWidth,
+    logoHeight: row.logoHeight,
     signatureMediaId: row.signatureMediaId,
     footerMediaId: row.footerMediaId,
+    footerWidth: row.footerWidth,
+    footerHeight: row.footerHeight,
     isArchived: row.isArchived,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

@@ -51,6 +51,10 @@ export type InvoiceSummaryDto = {
   discountAmount: number;
   taxAmount: number;
   total: number;
+  logoWidth: number | null;
+  logoHeight: number | null;
+  footerWidth: number | null;
+  footerHeight: number | null;
   notes: string | null;
   overdue: boolean;
   issuedAt: string | null;
@@ -64,7 +68,12 @@ export type InvoiceSummaryDto = {
 };
 
 export type InvoiceDto = InvoiceSummaryDto & {
-  issuer: InvoiceSummaryDto["issuer"] & { numberPrefix: string };
+  issuer: InvoiceSummaryDto["issuer"] & {
+    numberPrefix: string;
+    logoMediaId: string | null;
+    signatureMediaId: string | null;
+    footerMediaId: string | null;
+  };
   preview: InvoicePdfModel;
   sections: Array<{
     id: string;
@@ -112,6 +121,10 @@ export function invoiceSummaryDto(record: SummaryRecord, today: string = todayIs
     discountAmount: moneyToNumber(record.discountAmount),
     taxAmount: moneyToNumber(record.taxAmount),
     total: moneyToNumber(record.total),
+    logoWidth: record.logoWidth,
+    logoHeight: record.logoHeight,
+    footerWidth: record.footerWidth,
+    footerHeight: record.footerHeight,
     notes: record.notes,
     overdue: isOverdue(status, dueDate, today),
     issuedAt: record.issuedAt ? record.issuedAt.toISOString() : null,
@@ -139,6 +152,11 @@ export function invoiceDto(record: InvoiceRecord, today: string = todayIso()): I
     issuer: {
       ...summary.issuer,
       numberPrefix: record.issuer.numberPrefix,
+      // Media ids travel with the detail payload so the CMS preview never
+      // renders without a logo/signature that the PDF actually uses.
+      logoMediaId: record.issuer.logoMediaId,
+      signatureMediaId: record.issuer.signatureMediaId,
+      footerMediaId: record.issuer.footerMediaId,
     },
     preview: buildInvoicePdfModel(record),
     sections: record.sections.map((section) => ({
@@ -263,6 +281,10 @@ export async function createDraftInvoice(input: InvoiceInput, userId: string): P
         discountAmount: prepared.discountAmount,
         taxAmount: prepared.taxAmount,
         total: prepared.total,
+        logoWidth: input.logoWidth ?? null,
+        logoHeight: input.logoHeight ?? null,
+        footerWidth: input.footerWidth ?? null,
+        footerHeight: input.footerHeight ?? null,
         notes: prepared.notes,
         createdById: userId,
         sections: {
@@ -303,6 +325,10 @@ export async function updateDraftInvoice(id: string, input: InvoiceInput): Promi
         discountAmount: prepared.discountAmount,
         taxAmount: prepared.taxAmount,
         total: prepared.total,
+        logoWidth: input.logoWidth ?? null,
+        logoHeight: input.logoHeight ?? null,
+        footerWidth: input.footerWidth ?? null,
+        footerHeight: input.footerHeight ?? null,
         notes: prepared.notes,
         sections: {
           create: prepared.sections.map((section) => ({
@@ -423,7 +449,7 @@ export async function issueInvoice(id: string, input: IssueInput): Promise<Invoi
 
     const current = await db.invoice.findUniqueOrThrow({
       where: { id },
-      select: { issuerId: true, customerId: true, bankAccountId: true, issueDate: true },
+      select: { issuerId: true, customerId: true, bankAccountId: true, issueDate: true, logoWidth: true, logoHeight: true, footerWidth: true, footerHeight: true },
     });
 
     const [issuer, customer, bankAccount] = await Promise.all([
@@ -510,6 +536,10 @@ export async function issueInvoice(id: string, input: IssueInput): Promise<Invoi
         docCode: issuer.docCode,
         accentColor: issuer.accentColor,
         paperColor: issuer.paperColor,
+        logoWidth: current.logoWidth ?? issuer.logoWidth,
+        logoHeight: current.logoHeight ?? issuer.logoHeight,
+        footerWidth: current.footerWidth ?? issuer.footerWidth,
+        footerHeight: current.footerHeight ?? issuer.footerHeight,
       },
       billTo: {
         name: customer.name,

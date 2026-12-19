@@ -15,11 +15,11 @@ import {
 } from "./core";
 import { Icon, moduleIcons } from "./icons";
 import { InvoiceForm, type InvoiceDto, type InvoiceSummaryDto } from "./invoice-form";
-import { InvoiceNavTabs, type IssuerDto } from "./invoice-masters";
+import { InvoiceNavTabs } from "./invoice-masters";
 import { InvoicePreview, invoiceStatusLabel } from "./invoice-preview";
 import { TableSkeleton } from "./skeleton";
 import { LoadError, NoResults, WorkspaceState, retryableLoad } from "./workspace-state";
-import { formatDateId, formatDateIdLong, formatRupiah } from "@/lib/server/invoice-format";
+import { formatDateIdLong, formatRupiah } from "@/lib/server/invoice-format";
 import { todayIso } from "@/lib/server/invoice-math";
 
 const backIcon = "M19 12H5m6-6-6 6 6 6";
@@ -192,7 +192,7 @@ function InvoiceTable() {
           />
         )
       ) : (
-        <div className="cms-table">
+        <div className="cms-table cms-invoice-list-table">
           <table>
             <thead>
               <tr>
@@ -211,29 +211,22 @@ function InvoiceTable() {
                 const detailTarget = inv.number ?? inv.projectName;
                 return (
                   <tr key={inv.id}>
-                    <td>
+                    <td data-label={t("Nomor", "Number")}>
                       <Link href={`/cms/invoices?id=${encodeURIComponent(inv.id)}`} className="cms-invoice-link">
                         {inv.number ?? t("Belum bernomor", "Not numbered")}
                       </Link>
                     </td>
-                    <td><StatusBadge status={inv.status} overdue={inv.overdue} showOverdue={false} /></td>
-                    <td>{inv.issuer.name}</td>
-                    <td>{inv.customer.name}</td>
-                    <td>{inv.projectName}</td>
-                    <td className="cms-col-num">{formatRupiah(inv.total)}</td>
-                    <td className={inv.overdue ? "cms-text-danger" : undefined}>
-                      {formatDateId(inv.dueDate)}
+                    <td data-label={t("Status", "Status")}><StatusBadge status={inv.status} overdue={inv.overdue} showOverdue={false} /></td>
+                    <td data-label={t("Penerbit", "Issuer")}>{inv.issuer.name}</td>
+                    <td data-label={t("Pelanggan", "Customer")}>{inv.customer.name}</td>
+                    <td data-label={t("Proyek", "Project")}>{inv.projectName}</td>
+                    <td data-label={t("Total", "Total")} className="cms-col-num">{formatRupiah(inv.total)}</td>
+                    <td data-label={t("Jatuh Tempo", "Due Date")} className={inv.overdue ? "cms-text-danger" : undefined}>
+                      {formatDateIdLong(inv.dueDate)}
                       {inv.overdue ? <span className="cms-sr"> {t("Lewat jatuh tempo", "Overdue")}</span> : null}
                     </td>
-                    <td>
+                    <td data-label={t("Aksi", "Actions")}>
                       <div className="cms-row-actions">
-                        <Link
-                          href={`/cms/invoices?id=${encodeURIComponent(inv.id)}`}
-                          className="cms-button"
-                          aria-label={t(`Detail invoice ${detailTarget}`, `Invoice details ${detailTarget}`)}
-                        >
-                          {t("Detail", "Details")}
-                        </Link>
                         <a
                           href={`/api/cms/admin/invoices/${encodeURIComponent(inv.id)}/pdf?download=1`}
                           className="cms-button"
@@ -286,7 +279,6 @@ function InvoiceDetail({ id }: { id: string }) {
   const notify = useToast();
   const { confirmDestructive, confirmNeutral, confirmation } = useConfirm();
   const [invoice, setInvoice] = useState<InvoiceDto>();
-  const [issuerMeta, setIssuerMeta] = useState<IssuerDto>();
   const wideLayout = useSyncExternalStore(subscribeWideLayout, getWideLayout, getWideLayoutServer);
   const [previewOverride, setPreviewOverride] = useState<boolean | null>(null);
   const showPreview = previewOverride ?? wideLayout;
@@ -302,11 +294,6 @@ function InvoiceDetail({ id }: { id: string }) {
         if (controller.signal.aborted) return;
         setInvoice(res.data);
         setError(undefined);
-        void api<IssuerDto>(`admin/issuers/${encodeURIComponent(res.data.issuerId)}`, "GET", undefined, controller.signal)
-          .then((issRes) => {
-            if (!controller.signal.aborted) setIssuerMeta(issRes.data);
-          })
-          .catch(() => {});
       })
       .catch((reason) => {
         if (!controller.signal.aborted) setError(reason);
@@ -351,6 +338,8 @@ function InvoiceDetail({ id }: { id: string }) {
         projectDate: invoice.projectDate,
         discountAmount: invoice.discountAmount,
         taxAmount: invoice.taxAmount,
+        logoWidth: invoice.logoWidth,
+        logoHeight: invoice.logoHeight,
         notes: invoice.notes,
         sections: invoice.sections.map((section) => ({
           title: section.title,
@@ -442,18 +431,18 @@ function InvoiceDetail({ id }: { id: string }) {
           <div><small>{t("Penerbit", "Issuer")}</small><div><strong>{invoice.issuer.name}</strong> ({invoice.issuer.docCode})</div></div>
           <div><small>{t("Pelanggan", "Customer")}</small><div><strong>{invoice.customer.name}</strong></div></div>
           <div><small>{t("Proyek", "Project")}</small><div><strong>{invoice.projectName}</strong>{invoice.projectVenue ? ` — ${invoice.projectVenue}` : ""}</div></div>
-          <div><small>{t("Tanggal Terbit", "Issue Date")}</small><div>{formatDateId(invoice.issueDate)}</div></div>
+          <div><small>{t("Tanggal Terbit", "Issue Date")}</small><div>{formatDateIdLong(invoice.issueDate)}</div></div>
           <div>
             <small>{t("Jatuh Tempo", "Due Date")}</small>
             <div className={invoice.overdue ? "cms-text-danger" : undefined}>
-              {formatDateId(invoice.dueDate)}
+              {formatDateIdLong(invoice.dueDate)}
               {invoice.overdue ? ` · ${t("Lewat jatuh tempo", "Overdue")}` : ""}
             </div>
           </div>
           {invoice.paidAt && (
             <div>
               <small>{t("Tanggal Lunas", "Paid Date")}</small>
-              <div>{t("Lunas", "Paid")} {formatDateIdLong(invoice.paidAt.slice(0, 10))}</div>
+              <div>{formatDateIdLong(invoice.paidAt)}</div>
             </div>
           )}
         </div>
@@ -464,7 +453,7 @@ function InvoiceDetail({ id }: { id: string }) {
             {invoice.voidedAt && (
               <div>
                 <small>
-                  {t("Dibatalkan pada", "Voided on")} {formatDateIdLong(invoice.voidedAt.slice(0, 10))}
+                  {t("Dibatalkan pada", "Voided on")} {formatDateIdLong(todayIso(new Date(invoice.voidedAt)))}
                 </small>
               </div>
             )}
@@ -476,10 +465,10 @@ function InvoiceDetail({ id }: { id: string }) {
             <thead>
               <tr>
                 <th>{t("Deskripsi", "Description")}</th>
-                <th>{t("Qty", "Qty")}</th>
+                <th className="cms-col-num">{t("Qty", "Qty")}</th>
                 <th>{t("Satuan", "Unit")}</th>
-                <th>{t("Harga Satuan", "Unit Price")}</th>
-                <th>{t("Jumlah", "Amount")}</th>
+                <th className="cms-col-num">{t("Harga Satuan", "Unit Price")}</th>
+                <th className="cms-col-num">{t("Jumlah", "Amount")}</th>
               </tr>
             </thead>
             <tbody>
@@ -507,9 +496,9 @@ function InvoiceDetail({ id }: { id: string }) {
           <InvoicePreview
             model={invoice.preview}
             media={{
-              logoMediaId: issuerMeta?.logoMediaId,
-              signatureMediaId: issuerMeta?.signatureMediaId,
-              footerMediaId: issuerMeta?.footerMediaId,
+              logoMediaId: invoice.issuer.logoMediaId,
+              signatureMediaId: invoice.issuer.signatureMediaId,
+              footerMediaId: invoice.issuer.footerMediaId,
             }}
             status={invoice.status}
             overdue={invoice.overdue}
@@ -665,10 +654,10 @@ function FragmentSection({ index, section }: { index: number; section: InvoiceDt
       {section.items.map((item) => (
         <tr key={item.id}>
           <td>{item.description}</td>
-          <td>{item.quantity ?? ""}</td>
+          <td className="cms-col-num">{item.quantity ?? ""}</td>
           <td>{item.unit ?? ""}</td>
-          <td>{formatRupiah(item.unitPrice)}</td>
-          <td><strong>{formatRupiah(item.amount)}</strong></td>
+          <td className="cms-col-num">{formatRupiah(item.unitPrice)}</td>
+          <td className="cms-col-num"><strong>{formatRupiah(item.amount)}</strong></td>
         </tr>
       ))}
     </>
@@ -734,7 +723,7 @@ function IssueDialog({
               <div><dt>{t("Penerbit", "Issuer")}</dt><dd>{invoice.issuer.name} ({invoice.issuer.docCode})</dd></div>
               <div><dt>{t("Pelanggan", "Customer")}</dt><dd>{invoice.customer.name}</dd></div>
               <div><dt>{t("Proyek", "Project")}</dt><dd>{invoice.projectName}</dd></div>
-              <div><dt>{t("Terbit / Jatuh Tempo", "Issue / Due")}</dt><dd>{formatDateId(invoice.issueDate)} — {formatDateId(invoice.dueDate)}</dd></div>
+              <div><dt>{t("Terbit / Jatuh Tempo", "Issue / Due")}</dt><dd>{formatDateIdLong(invoice.issueDate)} — {formatDateIdLong(invoice.dueDate)}</dd></div>
               {bankLabel && <div><dt>{t("Rekening", "Bank Account")}</dt><dd>{bankLabel}</dd></div>}
               <div><dt>{t("Total", "Total")}</dt><dd><strong>{formatRupiah(invoice.total)}</strong></dd></div>
             </dl>

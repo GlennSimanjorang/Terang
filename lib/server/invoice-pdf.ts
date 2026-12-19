@@ -6,7 +6,13 @@ import type { InvoicePdfModel } from "@/lib/server/invoice-pdf-model";
 const SUBTOTAL_BG = "#EFEFEF";
 const TEXT_DARK = "#111111";
 const TEXT_MUTED = "#555555";
-const BORDER_LIGHT = "#D4D0C8";
+
+// Layout is expressed in PDF points (A4 = 595 x 842). The CMS preview
+// (components/cms/invoice-preview.tsx + invoice-workspace.css) mirrors these
+// numbers 1:1 with 1pt = 1 CSS px on a 595px-wide sheet, so keep both in sync.
+const MARGIN = 40;
+const TOTALS_WIDTH = 230;
+const LIME_WIDTH = 100;
 
 type FontMap = {
   display: string;
@@ -60,7 +66,7 @@ export async function renderInvoicePdf(
   return new Promise<Buffer>((resolve, reject) => {
     const doc = new PDFDocument({
       size: "A4",
-      margin: 40,
+      margin: MARGIN,
       info: {
         Title: `Invoice ${model.number}`,
         Author: model.issuer.name,
@@ -91,23 +97,26 @@ export async function renderInvoicePdf(
     paintPaper();
     doc.on("pageAdded", paintPaper);
 
-    const left = 40;
-    const right = doc.page.width - 40;
+    const pageWidth = doc.page.width;
+    const left = MARGIN;
+    const right = pageWidth - MARGIN;
     const contentWidth = right - left;
-    const pageBottom = doc.page.height - 65;
+    const pageBottom = doc.page.height - 96; // keep the footer zone free
 
     const ensureSpace = (needed: number) => {
       if (doc.y + needed > pageBottom) {
         doc.addPage();
-        doc.y = 40;
+        doc.y = MARGIN;
       }
     };
 
     // Header: logo (left) + doc metadata (right)
-    const headerTop = 40;
+    const headerTop = MARGIN;
+    const metaW = 200;
+    const metaX = right - metaW;
     if (isSupportedImage(images.logo)) {
       try {
-        doc.image(images.logo, left, headerTop, { fit: [150, 42] });
+        doc.image(images.logo, left, headerTop, { fit: [model.issuer.logoWidth, model.issuer.logoHeight] });
       } catch (error) {
         console.warn("[invoice-pdf] Skipping unreadable logo image", error instanceof Error ? error.message : "");
         doc.font(names.display).fontSize(16).fillColor(TEXT_DARK).text(model.issuer.name, left, headerTop, { width: 240 });
@@ -116,24 +125,25 @@ export async function renderInvoicePdf(
       doc.font(names.display).fontSize(16).fillColor(TEXT_DARK).text(model.issuer.name, left, headerTop, { width: 240 });
     }
 
-    doc.font(names.mono).fontSize(8.5).fillColor(TEXT_DARK);
-    doc.text(`DOC / ${model.docCode} / INV`, left + 260, headerTop, { width: contentWidth - 260, align: "right" });
-    doc.font(names.bodyBold).fontSize(10).text(model.number, left + 260, headerTop + 14, { width: contentWidth - 260, align: "right" });
-    doc.font(names.mono).fontSize(8).fillColor(TEXT_MUTED)
-      .text(`DATE ${model.issueDate}  |  DUE ${model.dueDate}`, left + 260, headerTop + 28, { width: contentWidth - 260, align: "right" });
+    doc.font(names.mono).fontSize(8.5).fillColor(TEXT_DARK)
+      .text(`DOC / ${model.docCode} / INV`, metaX, headerTop, { width: metaW, align: "right", lineBreak: false });
+    doc.font(names.bodyBold).fontSize(10).fillColor(TEXT_DARK)
+      .text(`NO. ${model.number}`, metaX, headerTop + 14, { width: metaW, align: "right", lineBreak: false });
+    doc.font(names.mono).fontSize(8.5).fillColor(TEXT_DARK)
+      .text(`DATE. ${model.issueDate}`, metaX, headerTop + 28, { width: metaW, align: "right", lineBreak: false });
 
     // Outline INVOICE / title
     const titleY = headerTop + 56;
     doc.save();
-    doc.font(names.display).fontSize(40).lineWidth(1.1).strokeColor(TEXT_DARK);
-    doc.text("INVOICE /", left, titleY, { stroke: true, fill: false });
+    doc.font(names.display).fontSize(48).lineWidth(1.2).strokeColor(TEXT_DARK);
+    doc.text("INVOICE /", left, titleY, { stroke: true, fill: false, lineBreak: false });
     doc.restore();
 
-    // Bill To & Project block
-    const metaY = titleY + 56;
+    // Bill to & Project block
+    const metaY = titleY + 70;
     const colHalf = (contentWidth - 20) / 2;
-    doc.font(names.bodyBold).fontSize(8).fillColor(TEXT_MUTED).text("BILL TO", left, metaY);
-    doc.font(names.bodyBold).fontSize(11).fillColor(TEXT_DARK).text(model.billTo.name, left, metaY + 12, { width: colHalf });
+    doc.font(names.bodyBold).fontSize(9).fillColor(TEXT_DARK).text("Bill to", left, metaY);
+    doc.font(names.bodyBold).fontSize(11).fillColor(TEXT_DARK).text(model.billTo.name, left, metaY + 14, { width: colHalf });
     const billToBottom = doc.y;
     if (model.billTo.address) {
       doc.font(names.body).fontSize(9).fillColor(TEXT_MUTED).text(model.billTo.address, left, billToBottom + 2, { width: colHalf });
@@ -141,113 +151,135 @@ export async function renderInvoicePdf(
     const leftBlockBottom = doc.y;
 
     const projX = left + colHalf + 20;
-    doc.font(names.bodyBold).fontSize(8).fillColor(TEXT_MUTED).text("PROJECT", projX, metaY);
-    doc.font(names.bodyBold).fontSize(11).fillColor(TEXT_DARK).text(model.project.name, projX, metaY + 12, { width: colHalf });
+    doc.font(names.bodyBold).fontSize(9).fillColor(TEXT_DARK).text("Project", projX, metaY);
+    doc.font(names.bodyBold).fontSize(11).fillColor(TEXT_DARK).text(model.project.name, projX, metaY + 14, { width: colHalf });
     if (model.project.detail) {
       doc.font(names.body).fontSize(9).fillColor(TEXT_MUTED).text(model.project.detail, projX, doc.y + 2, { width: colHalf });
     }
     const rightBlockBottom = doc.y;
 
-    doc.y = Math.max(leftBlockBottom, rightBlockBottom) + 18;
+    doc.y = Math.max(leftBlockBottom, rightBlockBottom) + 20;
 
-    // Table columns (total = 515.28)
+    // Table columns. Qty / Unit show only when some row uses them; Unit Price
+    // only makes sense next to a quantity, so lump-sum invoices show one amount.
+    const showQty = model.sections.some((s) => s.rows.some((r) => r.quantity));
+    const showUnit = model.sections.some((s) => s.rows.some((r) => r.unit));
+    const showPrice = showQty;
+
     const cols = {
       no: { x: left + 6, w: 28 },
-      desc: { x: left + 38, w: 215 },
-      qty: { x: left + 255, w: 38 },
-      unit: { x: left + 297, w: 48 },
+      desc: { x: left + 38, w: 0 },
+      qty: { x: left + 252, w: 36 },
+      unit: { x: left + 302, w: 44 },
       price: { x: left + 347, w: 80 },
       amount: { x: left + 429, w: contentWidth - 435 },
     };
+    const descEnd = showQty ? cols.qty.x : showUnit ? cols.unit.x : showPrice ? cols.price.x : cols.amount.x;
+    cols.desc.w = descEnd - cols.desc.x - 10;
 
     const drawTableHeader = () => {
       ensureSpace(28);
       const y = doc.y;
+      // Full-bleed accent band, like the reference
       doc.save();
-      doc.rect(left, y, contentWidth, 22).fill(model.issuer.accentColor);
+      doc.rect(0, y, pageWidth, 22).fill(model.issuer.accentColor);
       doc.restore();
-      doc.font(names.bodyBold).fontSize(8).fillColor(TEXT_DARK);
+      doc.font(names.bodyBold).fontSize(8.5).fillColor(TEXT_DARK);
       const ty = y + 7;
-      doc.text("NO", cols.no.x, ty, { width: cols.no.w });
-      doc.text("DESCRIPTION", cols.desc.x, ty, { width: cols.desc.w });
-      doc.text("QTY", cols.qty.x, ty, { width: cols.qty.w, align: "right" });
-      doc.text("UNIT", cols.unit.x, ty, { width: cols.unit.w });
-      doc.text("UNIT PRICE", cols.price.x, ty, { width: cols.price.w, align: "right" });
-      doc.text("AMOUNT", cols.amount.x, ty, { width: cols.amount.w, align: "right" });
+      doc.text("No", cols.no.x, ty, { width: cols.no.w, lineBreak: false });
+      doc.text("Description", cols.desc.x, ty, { width: cols.desc.w, lineBreak: false });
+      if (showQty) doc.text("Qty", cols.qty.x, ty, { width: cols.qty.w, align: "right", lineBreak: false });
+      if (showUnit) doc.text("Unit", cols.unit.x, ty, { width: cols.unit.w, lineBreak: false });
+      if (showPrice) doc.text("Unit Price", cols.price.x, ty, { width: cols.price.w, align: "right", lineBreak: false });
+      doc.text("Amount", cols.amount.x, ty, { width: cols.amount.w, align: "right", lineBreak: false });
       doc.y = y + 26;
     };
 
     drawTableHeader();
 
+    // Re-draw the table header whenever a new page starts inside the table,
+    // so continuation pages are not orphaned rows.
+    const ensureTableSpace = (needed: number) => {
+      if (doc.y + needed > pageBottom) {
+        doc.addPage();
+        doc.y = MARGIN;
+        drawTableHeader();
+        return true;
+      }
+      return false;
+    };
+
     for (const section of model.sections) {
-      ensureSpace(26);
+      ensureTableSpace(26);
       const secY = doc.y + 4;
       doc.font(names.bodyBold).fontSize(9).fillColor(TEXT_DARK);
       doc.text(section.numberLabel, cols.no.x, secY, { width: cols.no.w });
-      doc.text(section.title, cols.desc.x, secY, { width: cols.desc.w + 180 });
+      doc.text(section.title, cols.desc.x, secY, { width: cols.amount.x - cols.desc.x });
       doc.y = Math.max(doc.y, secY + 16);
 
       for (const row of section.rows) {
         doc.font(names.body).fontSize(9);
         const descH = doc.heightOfString(row.description, { width: cols.desc.w });
         const rowH = Math.max(descH + 8, 20);
-        ensureSpace(rowH + 4);
+        ensureTableSpace(rowH + 4);
         const ry = doc.y + 3;
         doc.fillColor(TEXT_DARK).font(names.body).fontSize(9);
         doc.text(row.description, cols.desc.x, ry, { width: cols.desc.w });
-        if (row.quantity) doc.text(row.quantity, cols.qty.x, ry, { width: cols.qty.w, align: "right" });
-        if (row.unit) doc.text(row.unit, cols.unit.x, ry, { width: cols.unit.w });
-        doc.text(row.unitPrice, cols.price.x, ry, { width: cols.price.w, align: "right" });
-        doc.font(names.bodyBold).text(row.amount, cols.amount.x, ry, { width: cols.amount.w, align: "right" });
-
-        const lineY = ry + rowH - 3;
-        doc.save();
-        doc.moveTo(left, lineY).lineTo(right, lineY).lineWidth(0.5).strokeColor(BORDER_LIGHT).stroke();
-        doc.restore();
-        doc.y = lineY + 2;
+        if (showQty && row.quantity) doc.text(row.quantity, cols.qty.x, ry, { width: cols.qty.w, align: "right", lineBreak: false });
+        if (showUnit && row.unit) doc.text(row.unit, cols.unit.x, ry, { width: cols.unit.w, lineBreak: false });
+        if (showPrice) doc.text(row.unitPrice, cols.price.x, ry, { width: cols.price.w, align: "right", lineBreak: false });
+        doc.font(names.bodyBold).text(row.amount, cols.amount.x, ry, { width: cols.amount.w, align: "right", lineBreak: false });
+        doc.y = ry + rowH - 1;
       }
       doc.y += 4;
     }
 
-    // Totals block
-    const totalsW = 230;
-    const totalsX = right - totalsW;
-    ensureSpace(110);
-    doc.y += 8;
+    // Totals: full-bleed grey band, accent block only behind "TOTAL /"
+    const adjRows = (model.discount ? 1 : 0) + (model.tax ? 1 : 0);
+    const rowsH = 12 + 18 + adjRows * 16 + 8;
+    const limeH = 36;
+    ensureSpace(rowsH + limeH + 20);
+    const bandTop = doc.y + 10;
+    const totalsX = right - TOTALS_WIDTH;
+    const valueW = right - (totalsX + 100);
 
-    const subY = doc.y;
     doc.save();
-    doc.rect(totalsX, subY, totalsW, 24).fill(SUBTOTAL_BG);
+    doc.rect(0, bandTop, pageWidth, rowsH + limeH).fill(SUBTOTAL_BG);
     doc.restore();
+
+    let ty = bandTop + 12;
     doc.font(names.bodyBold).fontSize(9).fillColor(TEXT_DARK);
-    doc.text("SUBTOTAL", totalsX + 10, subY + 7, { width: 90 });
-    doc.text(model.subtotal, totalsX + 100, subY + 7, { width: totalsW - 110, align: "right" });
-    doc.y = subY + 28;
+    doc.text("SUBTOTAL", totalsX + 10, ty, { width: 90, lineBreak: false });
+    doc.text(model.subtotal, totalsX + 100, ty, { width: valueW, align: "right", lineBreak: false });
+    ty += 18;
 
     if (model.discount) {
-      const dy = doc.y;
       doc.font(names.body).fontSize(9).fillColor(TEXT_MUTED);
-      doc.text("DISCOUNT", totalsX + 10, dy + 2, { width: 90 });
-      doc.text(`- ${model.discount}`, totalsX + 100, dy + 2, { width: totalsW - 110, align: "right" });
-      doc.y = dy + 18;
+      doc.text("DISCOUNT", totalsX + 10, ty, { width: 90, lineBreak: false });
+      doc.text(`- ${model.discount}`, totalsX + 100, ty, { width: valueW, align: "right", lineBreak: false });
+      ty += 16;
     }
 
     if (model.tax) {
-      const ty = doc.y;
       doc.font(names.body).fontSize(9).fillColor(TEXT_MUTED);
-      doc.text("TAX", totalsX + 10, ty + 2, { width: 90 });
-      doc.text(model.tax, totalsX + 100, ty + 2, { width: totalsW - 110, align: "right" });
-      doc.y = ty + 18;
+      doc.text("TAX", totalsX + 10, ty, { width: 90, lineBreak: false });
+      doc.text(model.tax, totalsX + 100, ty, { width: valueW, align: "right", lineBreak: false });
+      ty += 16;
     }
 
-    const totalY = doc.y + 4;
+    const limeY = bandTop + rowsH;
     doc.save();
-    doc.rect(totalsX, totalY, totalsW, 30).fill(model.issuer.accentColor);
+    doc.rect(totalsX, limeY, LIME_WIDTH, limeH).fill(model.issuer.accentColor);
     doc.restore();
     doc.font(names.display).fontSize(11).fillColor(TEXT_DARK);
-    doc.text("TOTAL /", totalsX + 10, totalY + 9, { width: 80 });
-    doc.font(names.bodyBold).fontSize(12).text(model.total, totalsX + 85, totalY + 8, { width: totalsW - 95, align: "right" });
-    doc.y = totalY + 42;
+    doc.text("TOTAL /", totalsX + 10, limeY + 13, { width: LIME_WIDTH - 10, lineBreak: false });
+    doc.font(names.bodyBold).fontSize(13).fillColor(TEXT_DARK);
+    doc.text(model.total, totalsX + LIME_WIDTH + 10, limeY + 11, {
+      width: right - (totalsX + LIME_WIDTH + 10),
+      align: "right",
+      lineBreak: false,
+    });
+    doc.y = limeY + limeH + 16;
 
     if (model.notes) {
       ensureSpace(45);
@@ -256,10 +288,10 @@ export async function renderInvoicePdf(
       doc.y += 14;
     }
 
-    // Payment instruction + 100x100 e-meterai blank space + signature
+    // Payment instruction (left) + signature image (right, no line/name)
     ensureSpace(135);
-    const payTop = doc.y + 6;
-    doc.font(names.display).fontSize(10).fillColor(TEXT_DARK).text("PAYMENT INSTRUCTION /", left, payTop);
+    const payTop = doc.y + 8;
+    doc.font(names.display).fontSize(10).fillColor(TEXT_DARK).text("PAYMENT INSTRUCTION /", left, payTop, { lineBreak: false });
     const payRows: Array<[string, string]> = [
       ["BANK", model.payment.bankName],
       ["ACCOUNT NO", model.payment.accountNumber],
@@ -268,44 +300,51 @@ export async function renderInvoicePdf(
     ];
     if (model.issuer.contactPhone) payRows.push(["FOR INFO", model.issuer.contactPhone]);
 
-    let py = payTop + 18;
+    let py = payTop + 20;
     for (const [label, value] of payRows) {
-      doc.font(names.bodyBold).fontSize(8).fillColor(TEXT_MUTED).text(label, left, py, { width: 85 });
-      doc.font(names.bodyBold).fontSize(8.5).fillColor(TEXT_DARK).text(value, left + 90, py, { width: 195 });
+      if (label === "FOR INFO") py += 8; // small gap before the contact line, as in the reference
+      doc.font(names.body).fontSize(8.5).fillColor(TEXT_DARK).text(label, left, py, { width: 85, lineBreak: false });
+      doc.font(names.body).fontSize(8.5).fillColor(TEXT_DARK).text(value, left + 90, py, { width: 195 });
       py += 15;
     }
 
-    // Right side: 100x100 pt reserved e-meterai space on left of signature
     const sigBoxX = right - 120;
     if (isSupportedImage(images.signature)) {
       try {
-        doc.image(images.signature, sigBoxX, payTop + 12, { fit: [110, 65], align: "center" });
+        doc.image(images.signature, sigBoxX, payTop + 8, { fit: [120, 70], align: "center" });
       } catch (error) {
         console.warn("[invoice-pdf] Skipping unreadable signature image", error instanceof Error ? error.message : "");
       }
     }
-    doc.save();
-    doc.moveTo(sigBoxX, payTop + 86).lineTo(right, payTop + 86).lineWidth(0.75).strokeColor(TEXT_DARK).stroke();
-    doc.restore();
-    doc.font(names.bodyBold).fontSize(8.5).fillColor(TEXT_DARK).text(model.issuer.name, sigBoxX, payTop + 92, { width: 120, align: "center" });
 
-    // Footer at bottom of current page
-    const footerY = doc.page.height - 52;
+    // Footer: centred logo, website bottom-right. The footer sits inside the
+    // bottom margin, so lift the margin to stop pdfkit from adding a page.
+    doc.page.margins.bottom = 0;
+    const footerBoxW = model.issuer.footerWidth;
+    const footerBoxH = model.issuer.footerHeight;
+    const footerTop = doc.page.height - 82;
     if (isSupportedImage(images.footer)) {
       try {
-        doc.image(images.footer, left, footerY - 6, { fit: [140, 26] });
+        doc.image(images.footer, (pageWidth - footerBoxW) / 2, footerTop, {
+          fit: [footerBoxW, footerBoxH],
+          align: "center",
+          valign: "center",
+        });
       } catch (error) {
         console.warn("[invoice-pdf] Skipping unreadable footer image", error instanceof Error ? error.message : "");
         if (model.issuer.tagline) {
-          doc.font(names.bodyBold).fontSize(8.5).fillColor(TEXT_DARK).text(model.issuer.tagline, left, footerY, { width: 280 });
+          doc.font(names.bodyBold).fontSize(8.5).fillColor(TEXT_DARK)
+            .text(model.issuer.tagline, left, footerTop + 12, { width: contentWidth, align: "center", lineBreak: false });
         }
       }
     } else if (model.issuer.tagline) {
-      doc.font(names.bodyBold).fontSize(8.5).fillColor(TEXT_DARK).text(model.issuer.tagline, left, footerY, { width: 280 });
+      doc.font(names.bodyBold).fontSize(8.5).fillColor(TEXT_DARK)
+        .text(model.issuer.tagline, left, footerTop + 12, { width: contentWidth, align: "center", lineBreak: false });
     }
 
     if (model.issuer.website) {
-      doc.font(names.mono).fontSize(8).fillColor(TEXT_MUTED).text(model.issuer.website, right - 200, footerY, { width: 200, align: "right" });
+      doc.font(names.mono).fontSize(8).fillColor(TEXT_MUTED)
+        .text(model.issuer.website.toUpperCase(), right - 200, doc.page.height - 34, { width: 200, align: "right", lineBreak: false });
     }
 
     doc.end();

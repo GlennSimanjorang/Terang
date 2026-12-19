@@ -17,7 +17,14 @@ import { moduleIcons } from "./icons";
 import { MediaField } from "./media";
 import { TableSkeleton } from "./skeleton";
 import { LoadError, NoResults, WorkspaceState, retryableLoad } from "./workspace-state";
-import { INVOICE_DEFAULT_ACCENT, INVOICE_DEFAULT_PAPER } from "@/lib/server/invoice-pdf-model";
+import {
+  INVOICE_DEFAULT_ACCENT,
+  INVOICE_DEFAULT_FOOTER_HEIGHT,
+  INVOICE_DEFAULT_FOOTER_WIDTH,
+  INVOICE_DEFAULT_LOGO_HEIGHT,
+  INVOICE_DEFAULT_LOGO_WIDTH,
+  INVOICE_DEFAULT_PAPER,
+} from "@/lib/server/invoice-pdf-model";
 
 export type IssuerDto = {
   id: string;
@@ -31,8 +38,12 @@ export type IssuerDto = {
   accentColor: string;
   paperColor: string;
   logoMediaId: string | null;
+  logoWidth: number;
+  logoHeight: number;
   signatureMediaId: string | null;
   footerMediaId: string | null;
+  footerWidth: number;
+  footerHeight: number;
   isArchived: boolean;
 };
 
@@ -500,8 +511,12 @@ function IssuerDialog({ issuer, close, onSaved }: { issuer?: IssuerDto; close: (
   const [accentColor, setAccentColor] = useState(issuer?.accentColor ?? INVOICE_DEFAULT_ACCENT);
   const [paperColor, setPaperColor] = useState(issuer?.paperColor ?? INVOICE_DEFAULT_PAPER);
   const [logoMediaId, setLogoMediaId] = useState<string | null>(issuer?.logoMediaId ?? null);
+  const [logoWidth, setLogoWidth] = useState(String(issuer?.logoWidth ?? INVOICE_DEFAULT_LOGO_WIDTH));
+  const [logoHeight, setLogoHeight] = useState(String(issuer?.logoHeight ?? INVOICE_DEFAULT_LOGO_HEIGHT));
   const [signatureMediaId, setSignatureMediaId] = useState<string | null>(issuer?.signatureMediaId ?? null);
   const [footerMediaId, setFooterMediaId] = useState<string | null>(issuer?.footerMediaId ?? null);
+  const [footerWidth, setFooterWidth] = useState(String(issuer?.footerWidth ?? INVOICE_DEFAULT_FOOTER_WIDTH));
+  const [footerHeight, setFooterHeight] = useState(String(issuer?.footerHeight ?? INVOICE_DEFAULT_FOOTER_HEIGHT));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [colorErrors, setColorErrors] = useState<{ accentColor?: string; paperColor?: string }>({});
@@ -538,8 +553,12 @@ function IssuerDialog({ issuer, close, onSaved }: { issuer?: IssuerDto; close: (
         accentColor: accentColor.trim(),
         paperColor: paperColor.trim(),
         logoMediaId,
+        logoWidth: Number(logoWidth),
+        logoHeight: Number(logoHeight),
         signatureMediaId,
         footerMediaId,
+        footerWidth: Number(footerWidth),
+        footerHeight: Number(footerHeight),
       };
       if (issuer) {
         await api(`admin/issuers/${issuer.id}`, "PUT", payload);
@@ -659,8 +678,68 @@ function IssuerDialog({ issuer, close, onSaved }: { issuer?: IssuerDto; close: (
             </div>
           </div>
           <MediaField label={t("Logo Penerbit (PNG/JPEG)", "Issuer Logo (PNG/JPEG)")} folder="invoices" value={logoMediaId ?? undefined} change={(media) => setLogoMediaId(media?.id ?? null)} />
+          <div className="cms-dialog-grid-2">
+            <label className="cms-field">
+              <span>{t("Lebar Maks. Logo (pt)", "Max Logo Width (pt)")}</span>
+              <input
+                type="number"
+                min={40}
+                max={340}
+                required
+                value={logoWidth}
+                onChange={(e) => setLogoWidth(e.target.value)}
+              />
+            </label>
+            <label className="cms-field">
+              <span>{t("Tinggi Maks. Logo (pt)", "Max Logo Height (pt)")}</span>
+              <input
+                type="number"
+                min={16}
+                max={120}
+                required
+                value={logoHeight}
+                onChange={(e) => setLogoHeight(e.target.value)}
+              />
+            </label>
+          </div>
+          <small className="cms-field-hint">
+            {t(
+              "Logo diperkecil proporsional agar muat di dalam batas lebar dan tinggi ini (berlaku di pratinjau dan PDF).",
+              "The logo is scaled proportionally to fit inside these width and height limits (applies to preview and PDF).",
+            )}
+          </small>
           <MediaField label={t("Tanda Tangan (PNG/JPEG)", "Signature (PNG/JPEG)")} folder="invoices" value={signatureMediaId ?? undefined} change={(media) => setSignatureMediaId(media?.id ?? null)} />
           <MediaField label={t("Gambar Footer (PNG/JPEG)", "Footer Image (PNG/JPEG)")} folder="invoices" value={footerMediaId ?? undefined} change={(media) => setFooterMediaId(media?.id ?? null)} />
+          <div className="cms-dialog-grid-2">
+            <label className="cms-field">
+              <span>{t("Lebar Maks. Footer (pt)", "Max Footer Width (pt)")}</span>
+              <input
+                type="number"
+                min={40}
+                max={340}
+                required
+                value={footerWidth}
+                onChange={(e) => setFooterWidth(e.target.value)}
+              />
+            </label>
+            <label className="cms-field">
+              <span>{t("Tinggi Maks. Footer (pt)", "Max Footer Height (pt)")}</span>
+              <input
+                type="number"
+                min={16}
+                max={80}
+                required
+                value={footerHeight}
+                onChange={(e) => setFooterHeight(e.target.value)}
+              />
+            </label>
+          </div>
+          <small className="cms-field-hint">
+            {t(
+              "Gambar footer diperkecil proporsional agar muat di dalam batas lebar dan tinggi ini (berlaku di pratinjau dan PDF).",
+              "The footer image is scaled proportionally to fit inside these width and height limits (applies to preview and PDF).",
+            )}
+          </small>
           <Feedback error={error} />
           <div className="cms-dialog-actions">
             <button type="button" className="cms-button" onClick={close} disabled={busy}>{t("Batal", "Cancel")}</button>
