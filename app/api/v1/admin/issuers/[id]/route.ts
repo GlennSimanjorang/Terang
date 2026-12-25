@@ -1,8 +1,7 @@
 import { notFound, ok, parseJson, validate, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
 import { prisma } from "@/lib/server/db";
-import { issuerData, issuerDto, issuerMediaReferences, issuerUpdateSchema } from "@/lib/server/invoice-masters";
-import { lockMediaReferences, mediaTransaction } from "@/lib/server/media-references";
+import { issuerDto, issuerSettingsData, issuerSettingsUpdateSchema } from "@/lib/server/invoice-masters";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +11,10 @@ type Context = { params: Promise<{ id: string }> };
 export const GET = withApi<Context>(async (request, context) => {
   await requireRole(request, ["admin"]);
   const { id } = await context.params;
-  const row = await prisma.issuer.findUnique({ where: { id } });
+  const row = await prisma.issuer.findUnique({
+    where: { id },
+    include: { bankAccounts: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
+  });
   if (!row) notFound("Penerbit tidak ditemukan.");
   return ok(issuerDto(row));
 });
@@ -20,12 +22,47 @@ export const GET = withApi<Context>(async (request, context) => {
 export const PUT = withApi<Context>(async (request, context) => {
   await requireRole(request, ["admin"]);
   const { id } = await context.params;
-  const body = validate(issuerUpdateSchema, await parseJson(request));
-  const row = await mediaTransaction(async (db) => {
-    await lockMediaReferences(db, issuerMediaReferences(body));
-    const existing = await db.issuer.findUnique({ where: { id }, select: { id: true } });
+  const body = validate(issuerSettingsUpdateSchema, await parseJson(request));
+  const row = await prisma.$transaction(async (db) => {
+    const existing = await db.issuer.findUnique({
+      where: { id },
+      include: { bankAccounts: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
+    });
     if (!existing) notFound("Penerbit tidak ditemukan.");
-    return db.issuer.update({ where: { id }, data: issuerData(body) });
+
+    if (body.bankAccount) {
+      const primary = existing.bankAccounts.find((b) => !b.isArchived && b.isDefault)
+        ?? existing.bankAccounts.find((b) => !b.isArchived)
+        ?? existing.bankAccounts[0];
+      if (primary) {
+        await db.bankAccount.update({
+          where: { id: primary.id },
+          data: {
+            bankName: body.bankAccount.bankName,
+            accountNumber: body.bankAccount.accountNumber,
+            accountName: body.bankAccount.accountName,
+            isDefault: true,
+            isArchived: false,
+          },
+        });
+      } else {
+        await db.bankAccount.create({
+          data: {
+            issuerId: id,
+            bankName: body.bankAccount.bankName,
+            accountNumber: body.bankAccount.accountNumber,
+            accountName: body.bankAccount.accountName,
+            isDefault: true,
+          },
+        });
+      }
+    }
+
+    return db.issuer.update({
+      where: { id },
+      data: issuerSettingsData(body),
+      include: { bankAccounts: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
+    });
   });
   return ok(issuerDto(row));
 });

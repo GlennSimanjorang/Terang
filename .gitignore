@@ -6,8 +6,13 @@ node_modules/
 !.env.example
 public/uploads/
 
+
 # Local visual QA captures and recordings
 qa-screenshots/
 
 # Local database backups
 /backups/
+
+# Local reference documents (do not commit)
+docs/reference/
+docs/references/

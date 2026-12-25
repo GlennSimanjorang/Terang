@@ -7,16 +7,43 @@ export const INVOICE_DEFAULT_LOGO_HEIGHT = 44;
 export const INVOICE_DEFAULT_FOOTER_WIDTH = 220;
 export const INVOICE_DEFAULT_FOOTER_HEIGHT = 34;
 
+export const TERANG_DEFAULT_ACCENT = "#0070C0";
+export const TERANG_DEFAULT_PAPER = "#FFFFFF";
+
+export type InvoicePdfTemplateKey = "terang" | "parataxis";
+
+export type InvoicePdfSpecGroup = {
+  category: string;
+  rows: Array<{
+    name: string;
+    quantity: string;
+    unit: string;
+    freq: string;
+    freqUnit: string;
+  }>;
+};
+
 export type InvoicePdfModel = {
+  templateKey: InvoicePdfTemplateKey;
   docCode: string;
   number: string;
   issueDate: string;
+  issueDateLong: string;
+  issueDateFooter: string;
   dueDate: string;
+  itemCount: number;
   issuer: {
     name: string;
+    ownerName: string | null;
+    address: string | null;
+    email: string | null;
     tagline: string | null;
     website: string | null;
+    contactName: string | null;
     contactPhone: string | null;
+    contactEmail: string | null;
+    signatoryName: string | null;
+    signatoryCity: string | null;
     accentColor: string;
     paperColor: string;
     logoWidth: number;
@@ -26,10 +53,14 @@ export type InvoicePdfModel = {
   };
   billTo: {
     name: string;
+    contactName: string | null;
     address: string | null;
+    phone: string | null;
   };
   project: {
     name: string;
+    venue: string | null;
+    date: string | null;
     detail: string | null;
   };
   sections: Array<{
@@ -39,10 +70,13 @@ export type InvoicePdfModel = {
       description: string;
       quantity: string;
       unit: string;
+      freq: string;
+      freqUnit: string;
       unitPrice: string;
       amount: string;
     }>;
   }>;
+  specs: InvoicePdfSpecGroup[];
   subtotal: string;
   discount: string | null;
   tax: string | null;
@@ -58,10 +92,18 @@ export type InvoicePdfModel = {
 
 type SnapshotShape = {
   issuer?: {
+    templateKey?: string;
     name?: string;
+    ownerName?: string | null;
+    address?: string | null;
+    email?: string | null;
     tagline?: string | null;
     website?: string | null;
+    contactName?: string | null;
     contactPhone?: string | null;
+    contactEmail?: string | null;
+    signatoryName?: string | null;
+    signatoryCity?: string | null;
     docCode?: string;
     accentColor?: string;
     paperColor?: string;
@@ -72,7 +114,9 @@ type SnapshotShape = {
   };
   billTo?: {
     name?: string;
+    contactName?: string | null;
     address?: string | null;
+    phone?: string | null;
   };
   payment?: {
     bankName?: string;
@@ -84,7 +128,11 @@ type SnapshotShape = {
 export type PdfSource = {
   number: string | null;
   issueDate: Date | string;
-  dueDate: Date | string;
+  dueDate: Date | string | null;
+  customerName?: string | null;
+  customerPic?: string | null;
+  customerAddress?: string | null;
+  customerPhone?: string | null;
   projectName: string;
   projectVenue: string | null;
   projectDate: Date | string | null;
@@ -99,10 +147,18 @@ export type PdfSource = {
   notes: string | null;
   issuedSnapshot: unknown;
   issuer: {
+    templateKey?: string | null;
     name: string;
+    ownerName?: string | null;
+    address?: string | null;
+    email?: string | null;
     tagline: string | null;
     website: string | null;
+    contactName?: string | null;
     contactPhone: string | null;
+    contactEmail?: string | null;
+    signatoryName?: string | null;
+    signatoryCity?: string | null;
     docCode: string;
     accentColor: string;
     paperColor: string;
@@ -111,10 +167,12 @@ export type PdfSource = {
     footerWidth?: number | null;
     footerHeight?: number | null;
   };
-  customer: {
+  customer?: {
     name: string;
+    contactName?: string | null;
     address: string | null;
-  };
+    phone?: string | null;
+  } | null;
   bankAccount: {
     bankName: string;
     accountNumber: string;
@@ -126,13 +184,24 @@ export type PdfSource = {
       description: string;
       quantity: number | string | { toString(): string } | null;
       unit: string | null;
+      freq?: number | string | { toString(): string } | null;
+      freqUnit?: string | null;
       unitPrice: bigint | number;
       amount: bigint | number;
     }>;
   }>;
+  specs?: Array<{
+    category: string;
+    name: string;
+    quantity: number | string | { toString(): string } | null;
+    unit: string | null;
+    freq: number | string | { toString(): string } | null;
+    freqUnit: string | null;
+  }>;
 };
 
 const SHORT_MONTHS_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const FULL_MONTHS_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString().slice(0, 10) : value.slice(0, 10);
@@ -148,22 +217,23 @@ function groupThousands(value: number): string {
   return Math.trunc(Math.abs(value)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 
-// Totals block: "Rp17.250.000"
 function rupiah(value: number): string {
   return `${value < 0 ? "-" : ""}Rp${groupThousands(value)}`;
 }
 
-// Table rows: "Rp 6.000.000"
 function rupiahSpaced(value: number): string {
   return `${value < 0 ? "-" : ""}Rp ${groupThousands(value)}`;
 }
 
-// Grand total: "IDR17.250.000"
+function amount(value: number): string {
+  return `${value < 0 ? "-" : ""}${groupThousands(value)}`;
+}
+
 function idr(value: number): string {
   return `${value < 0 ? "-" : ""}IDR${groupThousands(value)}`;
 }
 
-function formatQuantity(value: number | string | { toString(): string } | null): string {
+function formatDecimal(value: number | string | { toString(): string } | null | undefined): string {
   if (value === null || value === undefined) return "";
   const num = typeof value === "number" ? value : Number(value.toString());
   if (!Number.isFinite(num)) return "";
@@ -182,28 +252,92 @@ function dateLong(iso: string): string {
   return `${Number(day)} ${monthLabel} ${year}`;
 }
 
+function dateFooter(iso: string): string {
+  const [year, month, day] = iso.split("-");
+  return `${Number(day)} ${FULL_MONTHS_ID[Number(month) - 1] ?? month} ${year}`;
+}
+
+function resolveTemplateKey(
+  explicit: string | null | undefined,
+  docCode: string,
+  name: string,
+): InvoicePdfTemplateKey {
+  const norm = explicit?.trim().toLowerCase();
+  if (norm === "terang") return "terang";
+  if (norm === "parataxis") return "parataxis";
+  if (docCode.trim().toUpperCase() === "TRG" || name.trim().toUpperCase().includes("TERANG")) return "terang";
+  return "parataxis";
+}
+
+function groupSpecs(specs: PdfSource["specs"]): InvoicePdfSpecGroup[] {
+  if (!specs?.length) return [];
+  const groups: InvoicePdfSpecGroup[] = [];
+  const indexByKey = new Map<string, number>();
+  for (const spec of specs) {
+    const category = spec.category.trim() || "Lainnya";
+    const key = category.toLowerCase();
+    let idx = indexByKey.get(key);
+    if (idx === undefined) {
+      idx = groups.length;
+      indexByKey.set(key, idx);
+      groups.push({ category, rows: [] });
+    }
+    groups[idx].rows.push({
+      name: spec.name,
+      quantity: formatDecimal(spec.quantity),
+      unit: spec.unit?.trim() || "",
+      freq: formatDecimal(spec.freq),
+      freqUnit: spec.freqUnit?.trim() || "",
+    });
+  }
+  return groups;
+}
+
 export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
   const snap = (source.issuedSnapshot && typeof source.issuedSnapshot === "object"
     ? source.issuedSnapshot
     : null) as SnapshotShape | null;
 
+  const docCode = snap?.issuer?.docCode ?? source.issuer.docCode;
+  const issuerName = snap?.issuer?.name ?? source.issuer.name;
+  const templateKey = resolveTemplateKey(
+    snap?.issuer?.templateKey ?? source.issuer.templateKey,
+    docCode,
+    issuerName,
+  );
+  const isTerang = templateKey === "terang";
+
   const issuer = {
-    name: snap?.issuer?.name ?? source.issuer.name,
+    name: issuerName,
+    ownerName: snap?.issuer?.ownerName !== undefined ? snap.issuer.ownerName : (source.issuer.ownerName ?? null),
+    address: snap?.issuer?.address !== undefined ? snap.issuer.address : (source.issuer.address ?? null),
+    email: snap?.issuer?.email !== undefined ? snap.issuer.email : (source.issuer.email ?? null),
     tagline: snap?.issuer?.tagline !== undefined ? snap.issuer.tagline : source.issuer.tagline,
     website: snap?.issuer?.website !== undefined ? snap.issuer.website : source.issuer.website,
+    contactName: snap?.issuer?.contactName !== undefined ? snap.issuer.contactName : (source.issuer.contactName ?? null),
     contactPhone: snap?.issuer?.contactPhone !== undefined ? snap.issuer.contactPhone : source.issuer.contactPhone,
-    accentColor: snap?.issuer?.accentColor ?? source.issuer.accentColor,
-    paperColor: snap?.issuer?.paperColor ?? source.issuer.paperColor,
+    contactEmail: snap?.issuer?.contactEmail !== undefined ? snap.issuer.contactEmail : (source.issuer.contactEmail ?? null),
+    signatoryName: snap?.issuer?.signatoryName !== undefined ? snap.issuer.signatoryName : (source.issuer.signatoryName ?? null),
+    signatoryCity: snap?.issuer?.signatoryCity !== undefined ? snap.issuer.signatoryCity : (source.issuer.signatoryCity ?? null),
+    accentColor: isTerang ? TERANG_DEFAULT_ACCENT : (snap?.issuer?.accentColor ?? source.issuer.accentColor ?? INVOICE_DEFAULT_ACCENT),
+    paperColor: isTerang ? TERANG_DEFAULT_PAPER : (snap?.issuer?.paperColor ?? source.issuer.paperColor ?? INVOICE_DEFAULT_PAPER),
     logoWidth: source.logoWidth ?? snap?.issuer?.logoWidth ?? source.issuer.logoWidth ?? INVOICE_DEFAULT_LOGO_WIDTH,
     logoHeight: source.logoHeight ?? snap?.issuer?.logoHeight ?? source.issuer.logoHeight ?? INVOICE_DEFAULT_LOGO_HEIGHT,
     footerWidth: source.footerWidth ?? snap?.issuer?.footerWidth ?? source.issuer.footerWidth ?? INVOICE_DEFAULT_FOOTER_WIDTH,
     footerHeight: source.footerHeight ?? snap?.issuer?.footerHeight ?? source.issuer.footerHeight ?? INVOICE_DEFAULT_FOOTER_HEIGHT,
   };
-  const docCode = snap?.issuer?.docCode ?? source.issuer.docCode;
 
   const billTo = {
-    name: snap?.billTo?.name ?? source.customer.name,
-    address: snap?.billTo?.address !== undefined ? snap.billTo.address : source.customer.address,
+    name: source.customerName?.trim() || snap?.billTo?.name || source.customer?.name || "",
+    contactName: source.customerPic !== undefined && source.customerPic !== null
+      ? source.customerPic
+      : (snap?.billTo?.contactName !== undefined ? snap.billTo.contactName : (source.customer?.contactName ?? null)),
+    address: source.customerAddress !== undefined && source.customerAddress !== null
+      ? source.customerAddress
+      : (snap?.billTo?.address !== undefined ? snap.billTo.address : (source.customer?.address ?? null)),
+    phone: source.customerPhone !== undefined && source.customerPhone !== null
+      ? source.customerPhone
+      : (snap?.billTo?.phone !== undefined ? snap.billTo.phone : (source.customer?.phone ?? null)),
   };
 
   const paymentBank = {
@@ -213,23 +347,30 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
   };
 
   const issueIso = toIso(source.issueDate);
-  const dueIso = toIso(source.dueDate);
+  const dueIso = source.dueDate ? toIso(source.dueDate) : null;
   const projectDateLabel = source.projectDate ? dateLong(toIso(source.projectDate)) : null;
-  const projectDetailParts = [source.projectVenue?.trim() || null, projectDateLabel].filter(Boolean);
+  const projectVenue = source.projectVenue?.trim() || null;
+  const projectDetailParts = [projectVenue, projectDateLabel].filter(Boolean);
   const projectDetail = projectDetailParts.length ? projectDetailParts.join(" ") : null;
 
   const discountVal = toNum(source.discountAmount);
-  const taxVal = toNum(source.taxAmount);
+  const itemCount = source.sections.reduce((sum, sec) => sum + sec.items.length, 0);
 
   return {
+    templateKey,
     docCode,
     number: source.number?.trim() || "DRAFT",
     issueDate: dateShort(issueIso),
-    dueDate: dateShort(dueIso),
+    issueDateLong: dateLong(issueIso),
+    issueDateFooter: dateFooter(issueIso),
+    dueDate: dueIso ? dateShort(dueIso) : "",
+    itemCount,
     issuer,
     billTo,
     project: {
       name: source.projectName,
+      venue: projectVenue,
+      date: projectDateLabel,
       detail: projectDetail,
     },
     sections: source.sections.map((section, index) => ({
@@ -237,21 +378,26 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
       title: section.title,
       rows: section.items.map((item) => ({
         description: item.description,
-        quantity: formatQuantity(item.quantity),
+        quantity: formatDecimal(item.quantity),
         unit: item.unit?.trim() || "",
-        unitPrice: rupiahSpaced(toNum(item.unitPrice)),
-        amount: rupiahSpaced(toNum(item.amount)),
+        freq: formatDecimal(item.freq),
+        freqUnit: item.freqUnit?.trim() || "",
+        unitPrice: isTerang ? amount(toNum(item.unitPrice)) : rupiahSpaced(toNum(item.unitPrice)),
+        amount: isTerang ? amount(toNum(item.amount)) : rupiahSpaced(toNum(item.amount)),
       })),
     })),
+    specs: groupSpecs(source.specs),
     subtotal: rupiah(toNum(source.subtotal)),
-    discount: discountVal > 0 ? rupiah(discountVal) : null,
-    tax: taxVal > 0 ? rupiah(taxVal) : null,
-    total: idr(toNum(source.total)),
+    discount: !isTerang && discountVal > 0 ? rupiah(discountVal) : null,
+    // PPN feature is removed; never render a PPN/TAX row in preview or PDF.
+    // Legacy invoices retain their stored `total` untouched.
+    tax: null,
+    total: isTerang ? amount(toNum(source.total)) : idr(toNum(source.total)),
     payment: {
       bankName: paymentBank.bankName,
       accountNumber: paymentBank.accountNumber,
       accountName: paymentBank.accountName,
-      dueDate: dateShort(dueIso),
+      dueDate: dueIso ? dateShort(dueIso) : "",
     },
     notes: source.notes?.trim() || null,
   };

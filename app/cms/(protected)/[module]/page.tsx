@@ -6,13 +6,13 @@ import { Settings } from "@/components/cms/site-settings";
 import { Collections, type Collection } from "@/components/cms/collections";
 import { MediaLibraryPage } from "@/components/cms/media-library";
 import { InvoiceList } from "@/components/cms/invoices";
-import { InvoiceMasters } from "@/components/cms/invoice-masters";
+import { InvoiceSettingsPage } from "@/components/cms/invoice-masters";
 import { requireCmsSession } from "@/lib/server/cms-session";
 import { siteUrl } from "@/lib/server/mail";
 import { maxUploadBytes, mediaUploadFormats } from "@/lib/server/media-image";
 import { mediaFolders } from "@/lib/server/media-references";
 
-export default async function Page({ params, searchParams }: { params: Promise<{ module: string }>; searchParams: Promise<{ section?: string; upload?: string; new?: string; tab?: string; id?: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ module: string }>; searchParams: Promise<{ section?: string; upload?: string; new?: string; tab?: string; id?: string; edit?: string }> }) {
   const { user } = await requireCmsSession();
   const { module } = await params;
   const query = await searchParams;
@@ -20,10 +20,10 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const identity = { id: user.id, name: user.name, email: user.email, role: user.role, status: user.status };
   if (!admin && (module === "settings" || module === "users" || module === "invoices")) redirect("/cms");
   if (module === "invoices") {
-    if (query.tab === "customers" || query.tab === "issuers") {
-      return <InvoiceMasters tab={query.tab} />;
+    if (query.tab === "settings" || query.tab === "issuers") {
+      return <InvoiceSettingsPage />;
     }
-    return <InvoiceList create={query.new === "1"} id={query.id} />;
+    return <InvoiceList create={query.new === "1"} id={query.id} startEditing={query.edit === "1"} />;
   }
   if (module === "content") return query.section ? <ContentEditor key={query.section} initial={query.section} /> : <ContentOverview />;
   if (module === "seo") {

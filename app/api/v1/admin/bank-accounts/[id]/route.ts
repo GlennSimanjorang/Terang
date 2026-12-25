@@ -21,14 +21,8 @@ export const PUT = withApi<Context>(async (request, { params }) => {
   const { id } = await params;
   const body = validate(bankAccountUpdateSchema, await parseJson(request));
   const row = await prisma.$transaction(async (db) => {
-    const existing = await db.bankAccount.findUnique({ where: { id }, select: { id: true, issuerId: true } });
+    const existing = await db.bankAccount.findUnique({ where: { id }, select: { id: true } });
     if (!existing) notFound("Rekening bank tidak ditemukan.");
-    if (body.isDefault === true) {
-      await db.bankAccount.updateMany({
-        where: { issuerId: existing.issuerId, isDefault: true, id: { not: id } },
-        data: { isDefault: false },
-      });
-    }
     return db.bankAccount.update({ where: { id }, data: body });
   });
   return ok(bankAccountDto(row));

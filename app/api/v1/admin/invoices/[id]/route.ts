@@ -1,7 +1,7 @@
 import { ok, parseJson, validate, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
 import { invoiceInputSchema } from "@/lib/server/invoice-schemas";
-import { deleteDraftInvoice, getInvoice, updateDraftInvoice } from "@/lib/server/invoices";
+import { deleteInvoice, getInvoice, updateInvoice } from "@/lib/server/invoices";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,12 +18,12 @@ export const PUT = withApi<Context>(async (request, { params }) => {
   await requireRole(request, ["admin"]);
   const { id } = await params;
   const body = validate(invoiceInputSchema, await parseJson(request));
-  return ok(await updateDraftInvoice(id, body));
+  return ok(await updateInvoice(id, body));
 });
 
 export const DELETE = withApi<Context>(async (request, { params }) => {
   await requireRole(request, ["admin"]);
   const { id } = await params;
-  await deleteDraftInvoice(id);
+  await deleteInvoice(id);
   return ok({ deleted: true });
 });

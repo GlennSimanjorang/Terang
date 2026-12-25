@@ -7,6 +7,7 @@ import {
   formatInvoiceNumber,
   invoiceTotals,
   isOverdue,
+  isValidFreq,
   isoToDate,
   lineAmount,
   moneyToNumber,
@@ -19,6 +20,18 @@ test("fixture INV/2026/0003 totals", () => {
   assert.equal(lineAmount(2, 375000), 750000);
   assert.equal(lineAmount(null, 6000000), 6000000);
   assert.deepEqual(invoiceTotals([6000000, 1500000, 750000, 4500000, 4500000], 0, 0), { subtotal: 17250000, total: 17250000 });
+});
+
+test("lineAmount supports Qty x Freq x Unit Price", () => {
+  assert.equal(lineAmount(2, 500000, 3), 3000000);
+  assert.equal(lineAmount(1.5, 100000, 2), 300000);
+  assert.equal(lineAmount(2, 100001, 1.5), 300003);
+  assert.equal(lineAmount(1, 1000, 0.5), 500);
+  assert.equal(lineAmount(null, 250000, null), 250000);
+  assert.equal(isValidFreq(2.5), true);
+  assert.equal(isValidFreq(0), false);
+  assert.equal(isValidFreq(1.005), false);
+  assert.throws(() => lineAmount(1, 1000, 0), RangeError);
 });
 
 test("RF3 rejects negative total, decimal money and overflow", () => {
@@ -38,16 +51,20 @@ test("fractional quantities stay whole rupiah", () => {
   assert.throws(() => lineAmount(1.005, 1000), RangeError);
 });
 
-test("totals apply discount and tax", () => {
-  assert.deepEqual(invoiceTotals([10000, 5000], 1000, 1500), { subtotal: 15000, total: 15500 });
+test("totals apply discount and default tax to zero", () => {
+  assert.deepEqual(invoiceTotals([10000, 5000], 1000), { subtotal: 15000, total: 14000 });
   assert.deepEqual(invoiceTotals([1000], 1000, 0), { subtotal: 1000, total: 0 });
+  assert.deepEqual(invoiceTotals([10000, 5000]), { subtotal: 15000, total: 15000 });
 });
 
-test("numbering", () => {
+test("numbering supports PARATAXIS year style and TERANG compact style", () => {
   assert.equal(formatInvoiceNumber("INV", 2026, 3), "INV/2026/0003");
   assert.equal(formatInvoiceNumber("INV", 2026, 12345), "INV/2026/12345");
+  assert.equal(formatInvoiceNumber("Inv", 0, 112, "compact"), "Inv112");
   assert.equal(sequenceFromNumber("INV/2026/0010", "INV", 2026), 10);
   assert.equal(sequenceFromNumber("INV/2025/0010", "INV", 2026), null);
+  assert.equal(sequenceFromNumber("Inv112", "Inv", 0, "compact"), 112);
+  assert.equal(sequenceFromNumber("Inv[112]", "Inv", 0, "compact"), null);
   assert.equal(sequenceFromNumber("custom-7", "INV", 2026), null);
 });
 
@@ -61,7 +78,7 @@ test("RF2 dates ignore the machine timezone", () => {
   assert.throws(() => isoToDate("2026-02-30"), RangeError);
 });
 
-test("overdue is derived", () => {
+test("overdue helper preserved for legacy callers", () => {
   assert.equal(isOverdue("issued", "2026-12-17", "2026-12-18"), true);
   assert.equal(isOverdue("issued", "2026-12-17", "2026-12-17"), false);
   assert.equal(isOverdue("paid", "2026-12-17", "2026-12-18"), false);

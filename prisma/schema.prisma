@@ -220,10 +220,18 @@ enum InvoiceStatus {
 
 model Issuer {
   id               String   @id @default(cuid())
+  templateKey      String?  @unique
   name             String
+  ownerName        String?
+  address          String?
+  email            String?
   tagline          String?
   website          String?
+  contactName      String?
   contactPhone     String?
+  contactEmail     String?
+  signatoryName    String?
+  signatoryCity    String?
   docCode          String
   numberPrefix     String   @default("INV")
   defaultTermsDays Int      @default(7)
@@ -293,41 +301,46 @@ model InvoiceSequence {
 }
 
 model Invoice {
-  id             String        @id @default(cuid())
-  issuerId       String
-  number         String?
-  numberIsCustom Boolean       @default(false)
-  status         InvoiceStatus @default(draft)
-  issueDate      DateTime      @db.Date
-  dueDate        DateTime      @db.Date
-  customerId     String
-  bankAccountId  String
-  projectName    String
-  projectVenue   String?
-  projectDate    DateTime?     @db.Date
-  subtotal       BigInt        @default(0)
-  discountAmount BigInt        @default(0)
-  taxAmount      BigInt        @default(0)
-  total          BigInt        @default(0)
-  notes          String?
-  logoWidth      Int?
-  logoHeight     Int?
-  footerWidth    Int?
-  footerHeight   Int?
-  issuedSnapshot Json?
-  issuedAt       DateTime?
-  paidAt         DateTime?     @db.Date
-  voidedAt       DateTime?
-  voidReason     String?
-  createdById    String?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  id              String        @id @default(cuid())
+  issuerId        String
+  number          String?
+  numberIsCustom  Boolean       @default(false)
+  status          InvoiceStatus @default(draft)
+  issueDate       DateTime      @db.Date
+  dueDate         DateTime?     @db.Date
+  customerId      String?
+  customerName    String?
+  customerPic     String?
+  customerAddress String?
+  customerPhone   String?
+  bankAccountId   String
+  projectName     String
+  projectVenue    String?
+  projectDate     DateTime?     @db.Date
+  subtotal        BigInt        @default(0)
+  discountAmount  BigInt        @default(0)
+  taxAmount       BigInt        @default(0)
+  total           BigInt        @default(0)
+  notes           String?
+  logoWidth       Int?
+  logoHeight      Int?
+  footerWidth     Int?
+  footerHeight    Int?
+  issuedSnapshot  Json?
+  issuedAt        DateTime?
+  paidAt          DateTime?     @db.Date
+  voidedAt        DateTime?
+  voidReason      String?
+  createdById     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
-  issuer      Issuer           @relation(fields: [issuerId], references: [id], onDelete: Restrict)
-  customer    Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  bankAccount BankAccount      @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
-  createdBy   User?            @relation("InvoiceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  issuer      Issuer            @relation(fields: [issuerId], references: [id], onDelete: Restrict)
+  customer    Customer?         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  bankAccount BankAccount       @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
+  createdBy   User?             @relation("InvoiceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   sections    InvoiceSection[]
+  specs       InvoiceSpecItem[]
 
   @@unique([issuerId, number])
   @@index([status, dueDate])
@@ -347,16 +360,34 @@ model InvoiceSection {
 }
 
 model InvoiceItem {
-  id          String  @id @default(cuid())
+  id          String   @id @default(cuid())
   sectionId   String
-  order       Int     @default(0)
+  order       Int      @default(0)
   description String
   quantity    Decimal? @db.Decimal(12, 2)
   unit        String?
+  freq        Decimal? @db.Decimal(12, 2)
+  freqUnit    String?
   unitPrice   BigInt
   amount      BigInt
 
   section InvoiceSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
 
   @@index([sectionId, order])
+}
+
+model InvoiceSpecItem {
+  id        String   @id @default(cuid())
+  invoiceId String
+  order     Int      @default(0)
+  category  String
+  name      String
+  quantity  Decimal? @db.Decimal(12, 2)
+  unit      String?
+  freq      Decimal? @db.Decimal(12, 2)
+  freqUnit  String?
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId, order])
 }
