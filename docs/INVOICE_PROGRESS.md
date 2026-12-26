@@ -1,5 +1,60 @@
 # Invoice refinement progress
 
+## R04 - Approved, completed and closed
+
+R04.1 passed its separate 23/23 owner checks. The owner approved R04.2 through R04.5 together with **38/38 passed, 0 failed, 0 skipped, 0 pending**.
+
+| Owner acceptance area | Passed |
+|---|---:|
+| TERANG regression | 5/5 |
+| PARATAXIS pricing modes | 10/10 |
+| VAT | 8/8 |
+| Event date range | 8/8 |
+| Historical and PDF integrity | 7/7 |
+
+The two non-blocking owner refinements are recorded in R05.4 and R06.3 of INVOICE_ROADMAP.md. Both remain deferred.
+
+## R04.5 - Approved and completed
+
+- Both local Prisma consumers closed normally. Confirmed zero other database connections, localhost:5432/terang_dev public, all 13 original migration checksums and exactly pricing, VAT and event range pending. Verified the baseline again after backup and before deployment.
+- Matched backup at %LOCALAPPDATA%/TerangBackups/r04-20261227-0116 includes terang_dev.dump, private.zip, baseline.json, listing.txt and checksums.csv. Custom dump listing and full extraction to NUL passed. Extracted and hashed all four PDFs. Verified backup SHA-256 values again after smoke checks.
+- npx.cmd prisma migrate deploy applied 14 through 16 in order. npx.cmd prisma generate succeeded with 6.19.3. Status current, 16 checksums verified, generated schema diff empty, repository TypeScript no-emit passed.
+- Compared all original columns before and after deployment and after read-only smoke. Five invoices including financial fields, legacy dates, revisions, references, provenance and snapshots, nine sections, 14 items, 22 spec rows, two counters, zero retired numbers and two receipts were identical. Four private file hashes matched. All original modes ITEM, all new prices, rates and end dates null. Five detail and preview reads matched totals and defaults. Four private references returned PDF bytes. App and Studio left closed for restart on the generated client.
+
+- Isolated terang_r042_qc27 with dedicated temporary storage reached 16 migrations. Generated an isolated client in node_modules to avoid replacing a loaded Windows engine. Existing fixture retained null rate and end date. A rejected historical VAT/line edit retained its key. Reused R03 and R04.2 checks for original numbering protections, historical values, pricing transitions and private downloads.
+- Four isolated saves produced INV/2026/0014 through 0016 and Inv2. Four fractional lines in Per Item, two priced sections and one package each yielded 30,000,000. Default VAT gave 769,231 and 30,769,231. Editing to 1.25% yielded 30,379,747. Disabling restored 30,000,000. TERANG yielded 60,000,000 and rejected VAT. Reload, reversed-range rejection, cross-year to single date, PDFKit text checks against preview, replay, changed digest conflict, stale revisions and changed private PDF keys and bytes passed.
+- Edge component QC with isolated data verified 2.5% initial rate, comma 1.25% preview, invalid 100% warning and cross-year display. Focused math/model tests 22 passed. TypeScript passed with paths pointed at the isolated generated client. Targeted ESLint still flags the existing synchronous numbering effect at invoice-form.tsx:336. Whitespace check passed.
+- Release gates remain Docker recreation, production volume permissions and private routing.
+
+## R04.4 - Approved and completed
+
+Both templates use optional projectEndDate DATE alongside projectDate. A shared date-only formatter passed all four DEC-07 cases. Range validation runs before save and in PostgreSQL. The 22 focused tests passed. Issue and due dates keep their own formatting.
+
+## R04.3 - Approved and completed
+
+Nullable vatBps distinguishes approved gross-up from historical adjustments. Enabled defaults to 250 basis points with two percentage decimals, disabled sends null. Integer division rounds once and subtracts the subtotal. The 11 focused math checks passed including DEC-05, overflow and invalid rates. Combined persistence QC passed.
+
+## R04.2 - Approved and completed
+
+Baseline on feature/invoice-refinement was clean at da159ad (R04.1 closed 23/23). Read-only localhost terang_dev check returned 13 finished migrations. Migration 14 was first rehearsed on fresh localhost terang_r042_qc27. Private test files are under %TEMP%/r042qc27. Retain the fixture database and directory together.
+
+### Behavior and compatibility
+
+- DEC-04. New PARATAXIS forms start in Package. Package counts one invoice price, Per Section counts each section once and Per Item sums rounded quantity times price. TERANG stays on Per Item with frequency. Existing quantity precision, half-up rounding and whole-IDR limits apply. The server rejects conflicting prices, accepts zero and writes zero to required inactive item money columns. No conversion or allocation. The strict submission body includes mode and scoped prices. Existing number allocation, receipt locking, revision checks, nested writes and private PDF lifecycle are reused.
+- Migration 20261227000000_invoice_pricing adds Invoice.pricingMode (enum ITEM, PACKAGE, SECTION with ITEM as the compatibility default), nullable Invoice.packagePrice and InvoiceSection.sectionPrice (BIGINT with range checks). A check ties package price presence to PACKAGE. Server validation enforces section scope. Existing item prices stay in place. No historical recalculation or PDF generation during migration.
+- The bilingual selector confirms populated changes before applying them. Cancellation preserves the draft. Inactive prices can be recovered by switching back during that draft. Only active prices are saved. DEC-06 locks mode and lines for historical PARATAXIS frequency, discount or tax exceptions. Metadata edits retain stored rows, adjustments and totals.
+- Preview and PDF use descriptive rows with a single package amount in the subtotal position, one section amount beside each title, or individual prices and amounts. Totals allow extra width for large IDR values. R05 styling remains deferred.
+
+### Verification
+
+- Deployed 13 baseline migrations, inserted a synthetic historical record, then deployed 14. Verified ITEM, subtotal 200, total 190 and original PDF key before deliberate edit. Fixture used a reference placeholder, so replacement logged a cleanup warning for qc.pdf. Separate generated documents exercised real private files. Confirmed enabled invoice_number_retention trigger. R03 and R04.1 supply prior numbering, retired number, reconstruction, provenance and authorization evidence.
+- Isolated service checks passed for create, reload, edit, same-key replay and stale edits in all modes. Two sections with two items each yielded Package 321, Per Section 300, Per Item 608 (four rounded 151.5 amounts) and TERANG 1200. Verified changed-price submission conflict, zero Package, Package to Per Section replacement, negative/fractional/oversized prices, inactive values, TERANG guard, historical mode/row rejection and metadata edit with preserved frequency and total.
+- Authenticated download handler returned byte-identical private PDFs for all three modes. PDFKit instrumentation checked 90 descriptions across four pages per mode, section amount counts, package scope and large amount widths. Fixed an oversized total found in that check. Visual print inspection remains an owner check.
+- Edge component checks using controlled issuer responses and an isolated saved invoice passed default Package, cancellation, confirmation, conditional controls, preview package label and section price retention. TypeScript no-emit and 20 focused math/model tests passed. Targeted lint reports the existing synchronous numbering effect in invoice-form.tsx. Git whitespace check passed.
+- Files changed: prisma/schema.prisma and prisma/migrations/20261227000000_invoice_pricing/migration.sql, lib/server/{invoice-schemas,invoices,invoice-pdf-model,invoice-pdf}.ts, components/cms/{invoice-form,invoice-preview}.tsx, scripts/invoice-pdf-model.test.mjs and this log.
+
+The combined local deployment above resolved the earlier Windows engine lock. Production release gates remain open.
+
 ## R04.1 - Approved and closed
 
 - Started clean on feature/invoice-refinement after R03 closeout d14f56f and implementation dbc232d. Development ledger read only, 13 completed migrations. No schema change, backfill or migration.
@@ -125,7 +180,9 @@ The additive invoice_pdf_provenance migration adds Invoice.pdfReconstructed, def
 | R03.2 | Approved | Final manual approval received. |
 | R03.3 | Approved and closed | Owner manual acceptance passed 21/21 |
 | R04.1 | Approved and closed | Owner acceptance passed 23/23 |
-| R04.2 to R08 | Pending | Follow the roadmap in order. |
+| R04.2 | Approved and completed | Included in combined 38/38 |
+| R04.3 to R04.5 | Approved and completed | Combined R04.2 through R04.5 owner acceptance passed 38/38 |
+| R05 to R08 | Pending | Follow the roadmap in order. |
 
 ## R03.1 — Numbering and sequence integrity
 

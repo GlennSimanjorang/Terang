@@ -40,6 +40,8 @@ PARATAXIS only, across all three modes. Hide VAT rows when disabled and use the 
 
 Round consistently to whole IDR. The displayed subtotal plus VAT must equal the displayed grand total. Reject non-finite or negative rates, rates at or above 100%, and unsafe results. Apply the same validation and rounding in the form, server, preview and final PDF.
 
+**Approved R04 precision.** VAT starts disabled. Accept a point or comma and up to two decimal places in the percentage. Store the rate as integer basis points in Invoice.vatBps (2.5% = 250, 1.25% = 125). A null rate means gross-up is disabled. Preserve historical tax amounts under DEC-06. Round the gross total once, half up to whole IDR, then subtract the subtotal to obtain VAT.
+
 **Reference check:** Rp30,000,000 at 2.5% yields Rp769,231 VAT and Rp30,769,231 grand total.
 
 ## DEC-06 — Template fields and Settings
