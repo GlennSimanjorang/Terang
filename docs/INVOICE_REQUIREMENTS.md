@@ -85,7 +85,7 @@ Inherit unit and applicable frequency unit from the preceding item in the same s
 
 ## Visual acceptance against originals
 
-Use the corresponding original design for each template. Verify logo size and position, typography, hierarchy, metadata, margins, tables, page flow and footer at matching scale. Obtain original fonts and artwork before visual sign-off. Never invent brand assets or silently substitute fonts.
+Use the corresponding original design for each template. Verify logo size and position, typography, hierarchy, metadata, margins, tables, page flow and footer at matching scale. The owner accepted the existing substitute fonts for R05A. Original licensed fonts and official registered-mark artwork are deferred improvements. Distribution of the current PARATAXIS logo and tagline crops requires separate authorization before release. Never invent brand assets or silently substitute fonts.
 
 - **TERANG** — Match invoice and payment layout, automatic signature, grouped equipment, footer and Terms & Conditions. Remove unnecessary page breaks and check continuation pages for overlap.
 - **PARATAXIS** — Match background, title, total block, payment instructions, tagline artwork and footer. Separate quantity and unit columns. Render each mode and optional VAT percentage and amount. Omit signature.

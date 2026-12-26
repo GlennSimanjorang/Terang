@@ -12,7 +12,7 @@ R04.1 passed its separate 23/23 owner checks. The owner approved R04.2 through R
 | Event date range | 8/8 |
 | Historical and PDF integrity | 7/7 |
 
-The two non-blocking owner refinements are recorded in R05.4 and R06.3 of INVOICE_ROADMAP.md. Both remain deferred.
+The two non-blocking owner refinements are recorded in R05.4 and R06.3 of INVOICE_ROADMAP.md. R05.4 is owner-approved and complete. R06.3 remains deferred.
 
 ## R04.5 - Approved and completed
 
@@ -43,7 +43,7 @@ Baseline on feature/invoice-refinement was clean at da159ad (R04.1 closed 23/23)
 - DEC-04. New PARATAXIS forms start in Package. Package counts one invoice price, Per Section counts each section once and Per Item sums rounded quantity times price. TERANG stays on Per Item with frequency. Existing quantity precision, half-up rounding and whole-IDR limits apply. The server rejects conflicting prices, accepts zero and writes zero to required inactive item money columns. No conversion or allocation. The strict submission body includes mode and scoped prices. Existing number allocation, receipt locking, revision checks, nested writes and private PDF lifecycle are reused.
 - Migration 20261227000000_invoice_pricing adds Invoice.pricingMode (enum ITEM, PACKAGE, SECTION with ITEM as the compatibility default), nullable Invoice.packagePrice and InvoiceSection.sectionPrice (BIGINT with range checks). A check ties package price presence to PACKAGE. Server validation enforces section scope. Existing item prices stay in place. No historical recalculation or PDF generation during migration.
 - The bilingual selector confirms populated changes before applying them. Cancellation preserves the draft. Inactive prices can be recovered by switching back during that draft. Only active prices are saved. DEC-06 locks mode and lines for historical PARATAXIS frequency, discount or tax exceptions. Metadata edits retain stored rows, adjustments and totals.
-- Preview and PDF use descriptive rows with a single package amount in the subtotal position, one section amount beside each title, or individual prices and amounts. Totals allow extra width for large IDR values. R05 styling remains deferred.
+- Preview and PDF use descriptive rows with a single package amount in the subtotal position, one section amount beside each title, or individual prices and amounts. Totals allow extra width for large IDR values. R05A subsequently refined the generated PDF.
 
 ### Verification
 
@@ -182,7 +182,8 @@ The additive invoice_pdf_provenance migration adds Invoice.pdfReconstructed, def
 | R04.1 | Approved and closed | Owner acceptance passed 23/23 |
 | R04.2 | Approved and completed | Included in combined 38/38 |
 | R04.3 to R04.5 | Approved and completed | Combined R04.2 through R04.5 owner acceptance passed 38/38 |
-| R05 to R08 | Pending | Follow the roadmap in order. |
+| R05.1 to R05.4 including R05A.1 | Owner-approved and complete | 30/30 passed, 0 failures, 0 pending |
+| R05.5 to R08 | Pending | Follow the roadmap in order. |
 
 ## R03.1 — Numbering and sequence integrity
 
@@ -232,7 +233,7 @@ Focused verification passed. Isolated Edge checks with controlled responses cove
 | R03.2–R04 migration compatibility | Verify legacy snapshots, custom numbers, nullable dates, previous tax/discount totals, frequency and item structures before defining migration and edit behavior. Avoid silent recalculation or destructive field removal. |
 | R03.3B historical PDFs | Verify explicit admin reconstruction with legacy fixtures and available media. Check the warning and stored provenance in both languages. |
 | R03.3 database and file consistency | Verify private storage availability, permissions, failure recovery and cleanup. Demonstrate that a failed replacement leaves the prior data and PDF paired. |
-| R05 original assets | Locate the R01 originals, matched exports, exact fonts and weights, logos, TERANG signature, PARATAXIS tagline artwork and fixed document code. Verify availability and usage rights. Bundled fonts and fallback rendering in R00 do not establish a match. Flag missing assets before sign-off. |
+| PARATAXIS artwork distribution | **Open release gate.** Obtain distribution authorization for both existing crops before including them in a distributable commit or release. The owner accepted the current fonts and logo visually. Original licensed fonts and the official registered-mark wordmark are deferred improvements. |
 | R05.5–R06.8 preview performance | Establish representative device, network and document sizes and agree latency targets. Measure rendering, stale responses and memory on desktop and mobile. |
 
 R02 closed planning. See the [decision register](INVOICE_DECISIONS.md) for the approved outcomes.
@@ -262,3 +263,63 @@ Implemented on feature/invoice-refinement. Isolated PostgreSQL and browser check
 - Full preexisting fields matched before and after deployment and after reads across 3 invoices, 7 sections, 12 items, 22 specs, zero retirements and both counters. Inv1 23030030, Inv2 70358974, INV/2026/0001 30000000. Generated client read history and all details at revision zero. TERANG 2 and PARATAXIS 2026 1 previewed Inv3 and INV/2026/0002 without advancing. Anonymous list, detail and preview returned 401.
 - Restart matching app and refresh tabs. Manually confirm admin history, edit values and both previews without saving. Submission ID lasts only while mounted. Check history before reopening after uncertain saves.
 - Production requires separate approval, verified backup, drained writes, migration and coordinated regenerated server and client rollout. For rollback pause writes, retain revision and receipts, reconcile uncertain saves and restore compatible handlers before resuming.
+
+## R05A combined visual review (2026-12-27)
+
+On feature/invoice-refinement after 7996913 and e5541a7, only references/ was untracked. Local Prisma status showed 16 current migrations. Reused R03 verification and R04 owner 38/38. In-memory PDFKit fixtures wrote only local review files. No invoice service, database writes or authoritative storage involved.
+
+Inspected all pages of both originals in references/invoices at A4 scale (TERANG 594.96 x 841.92 pt, PARATAXIS 595.28 x 841.89 pt). Baseline TERANG already had the logo and three sheets but added a blue equipment header, wider first column, taller rows and a fixed signature anchor. PARATAXIS used full-page paper, an oversized outlined title, wider vertical gaps and a partial lime total. Ten fixture rows pushed payment to page two. Party details, prices, dates and equipment counts vary with fixture data.
+
+- R05.1/2 checkpoint. Adjusted TERANG artwork bounds, headings, metadata, column widths, payment and signature alignment, grouped grid, closing line and footer. Three pages for one billing row and 21 equipment entries. Long case 17 pages with 85 rows and 105 equipment entries. Split description case four pages. Approved terms retained.
+- R05.3/4 checkpoint. Inset paper, DOC / INV, compact billing, unified lime total, separate VAT rate and amount, measured payment and fixed artwork. Project slash shared with preview. Package and section amounts centered once in the first visible span, subtotal in summary. Item prices stay on first fragments. One page per regular mode with VAT on/off. Long package and section cases 13 pages each with one total, two section amounts in section mode. Item wrap case two pages.
+- Original fonts missing as project assets. TERANG uses Creato Display regular/medium/bold/extra bold and italics, Akira Expanded SuperBold, Metropolis regular/italic/bold and Arial. PARATAXIS uses MADE Outer Sans thin/light/regular/medium and Outline Alt Bold, Stretch Pro Regular, Creato Display, Courier New and Arial Bold. Temporary fonts are DM Sans regular/bold, Syne regular, JetBrains Mono and PDF Helvetica variants. The later owner closeout below defers licensed originals and tracks artwork rights separately. Existing TERANG logo and signature available. No embedded fonts copied. Title widths, text density and wrapping differ. Fixed PARATAXIS artwork is the fallback when media is absent.
+- 22 focused tests passed, targeted ESLint and TypeScript clean. Rendered all samples and visually sampled normal pages and stress boundaries. Fixture values were set directly for visual inspection. R04 math checks cover gross-up. Review folder C:/Kerjaan/Terang/qa-screenshots/R05A/ contains beforeT, beforeP, T, Tlong, Twrap, P, Pitem, Psec, Pitemvat, Psecvat, Plong, Pseclong and Pitemwrap PDFs, numbered PNGs and compare-T-1 through 3 and compare-P-1 PNGs (original, baseline, refined). Isolated harness in tools/run.ts uses the original .qc working path.
+
+## R05A.1 consolidated final visual refinement
+
+**APPROVED and complete.** The owner accepted both downloaded PDFs, including the corrected PARATAXIS logo size and current substitute fonts. No further visual refinements requested for R05A. DM Sans regular/bold, Syne and Helvetica variants approximate the originals listed above. The outlined title, brand headings, line wraps and text density still differ. No original font programs copied or new typefaces obtained. Font roles and sizes live in the template renderer. Approval to distribute the existing PARATAXIS logo and tagline crops remains separate.
+
+### Visual changes
+
+- TERANG invoice. Compact heading, left labels and right values, bracketed dates, bold optional due date, existing number formatter. Strengthened company, PIC, address and telephone text, regular owner name, wrapped mail links, blue header with white dividers, tighter descriptions and centered measured cells. Measured payment clearance and aligned trimmed automatic signature, date and name.
+- TERANG continuation sheets. Headerless grouped equipment grid throughout, stronger group borders, finer row rules, centered group labels and compact closing text. Existing ten clauses retained with measured indentation, heading and paragraph spacing. Applied reference emphasis including partial clauses 4, 6 and 7.1. Last clause ends near y747 before the y789 rule. Footer date and page number enlarged and inset.
+- PARATAXIS. Matched visible logo and outline left edges, regular right metadata, compact document code, measured light party panel and stronger headings. UNIT PRICE stays visible for item, section and package. Empty unit prices in merged modes. Uniform merged background through section headings, one amount per package or section on its first visible page, plus normal recap. Sampled source vector fills directly. Header RGB 200/253/49 and total 199/255/0. Wider, taller total, bolder summary, comma VAT label shared with HTML, compact payment, due date and contact rows, centered fixed tagline and clearer website. Shared project slash retained. New PARATAXIS invoices remain unsigned.
+
+### Configured logo diagnosis and authenticated evidence
+
+Read-only comparison of the local configured PARATAXIS issuer media with the downloaded INV-2026-0003.pdf showed identical decoded RGBA pixels including the soft mask. The 409 x 99 PNG has a 353 x 33 visible mark at offset 24,33. The old fixed 256 x 28 pt fit used the entire canvas, yielding a 115.68 x 28 pt image and about 100 pt of actual logo. The direct sample used the tightly cropped template fallback. Creation resolves the issuer logoMediaId through Media.url and readUpload in invoice-pdf-storage.ts. The issued snapshot has legacy 230 x 44 sizes and no logo media ID. The renderer ignores those dimensions. New saves normalize the selected buffer with Sharp and fit it proportionally. Fallback only when the logo is absent. The configured PNG lacks the original registered mark. Exact reproduction requires an authorized matching transparent wordmark with the registered mark selected in issuer media. The bundled crop includes that mark. No issuer setting was changed in development.
+
+Authenticated admin login to the isolated Next app, POST /api/v1/admin/invoices (201) then two GET downloads (200) for each of four invoices. Each pair equaled the corresponding private stored file byte for byte. Disposable loopback PostgreSQL, isolated uploads and private PDF directory %TEMP%/terang-r05a1-n5Nhwe. Temporary test database and app removed by the isolated harness. No existing invoice writes or PDF regeneration. Earlier fixture setup runs corrected missing bank, invalid upload filename and the harness file extension before the final pass.
+
+| CMS download | Evidence |
+|---|---|
+| cms-Pselected.pdf | Actual issuer PNG, 230 x 44. Logo x36 y48.03, 256 x 23.93 pt |
+| cms-Plegacy.pdf | Same PNG, 50 x 16 issuer dimensions. Identical bounds and decoded image digest to selected. Both new invoices had null size overrides |
+| cms-Pfallback.pdf | No logo media, different image digest. Logo x36 y48.11, 256 x 23.77 pt |
+| cms-T.pdf | Three pages, automatic signature, optional due date omitted |
+
+### Focused verification and files
+
+23/23 invoice model and math cases, TypeScript no emit, scoped ESLint and git diff --check passed. All 16 final PDFs rasterized and checked for empty pages and out-of-page words. Inspected normal layouts, comparisons and stress boundaries visually. TERANG standard three pages, wrapped description four, 85 billing and 105 equipment rows 18 pages including three equipment sheets. Long PARATAXIS modes 13 pages each, one final total each. Two section amounts for two sections. Package once in table and once in recap. CMS package Rp30.000.000 at 2,5% gives Rp769.231 and IDR30.769.231. Pricing, gross-up, VAT persistence, historical handling, downloads and previous documents retain R03/R04 behavior.
+
+Review root **C:/Kerjaan/Terang/qa-screenshots/R05A1/** (ignored). PDF stems T, Tlong, Twrap, P, Psingle, Pitem, Pitemvat, Psec, Psecvat, Plong, Pitemlong, Pseclong and the four cms- cases above. Each page is also exported as <stem>-<one-based page>.png. compare-T-1.png, compare-T-2.png, compare-T-3.png and compare-P-1.png show original, R05A and R05A.1 left to right. logo-comparison.png shows original, owner download, selected, legacy and fallback vertically. cms-artwork.png shows selected and fallback downloads side by side. Direct fixture values and customer details vary from the originals. CMS verification used the authenticated API, including authoritative download, without browser UI automation.
+
+Consolidated scope: lib/server/invoice-pdf.ts, lib/server/invoice-pdf-model.ts, components/cms/invoice-preview.tsx, scripts/invoice-pdf-model.test.mjs, package.json and package-lock.json (declare already installed Sharp), docs/INVOICE_PROGRESS.md and docs/INVOICE_ROADMAP.md. Existing R05A public/assets/invoice/parataxis/logo.png and footer.png remain untracked pending distribution authorization. References and QC stay local. R05.5 and later work pending.
+
+### R05A owner closeout
+
+R05.1, R05.2, R05.3, R05.4 and consolidated revision R05A.1 are owner-approved and complete. **30/30 PASS, 0 failures, 0 pending checks.**
+
+| Owner review | Passed |
+|---|---:|
+| TERANG page 1 | 6/6 |
+| TERANG page 2 | 4/4 |
+| TERANG page 3 and pagination | 5/5 |
+| PARATAXIS visual layout | 9/9 |
+| PARATAXIS pricing and pagination | 6/6 |
+
+The owner accepted the visible logo size after trimming the configured PNG's padding and fitting the visible artwork proportionally. The CMS verification and stored-byte comparisons above remain the verification record. Licensed original fonts and the official registered-mark artwork are deferred improvements.
+
+**Distribution authorization remains an open release gate.** Visual approval grants no distribution rights. Keep both crops out of distribution commits until authorized. The renderer reads `public/assets/invoice/parataxis/logo.png` when issuer logo media is absent and `public/assets/invoice/parataxis/footer.png` when supported footer media is absent. A checkout missing either required fallback can fail PDF creation. Hold the dependent renderer until authorized assets can ship with it.
+
+R05.5 and R05.6 remain pending. Differences between the current HTML preview and downloaded PDFs are expected until R05.5 implements actual PDF preview. All R06 feedback and production release gates remain open as previously recorded.

@@ -31,12 +31,17 @@ Closed after R04.1 passed 23/23 and combined R04.2 through R04.5 passed 38/38. L
 
 ## R05 — PDF visual refinement
 
+**R05.1 through R05.4 and consolidated R05A.1 are owner-approved and complete.** Combined visual acceptance passed 30/30 with zero failures and zero pending checks. The owner accepted the substitute fonts and corrected PARATAXIS logo size. Original licensed fonts and official registered-mark artwork are deferred. Distribution authorization for both existing PARATAXIS crops remains an open release gate. See [owner closeout](INVOICE_PROGRESS.md#r05a-owner-closeout).
+
+R05.5 and R05.6 remain pending. Current HTML preview differences are expected until R05.5 provides actual PDF preview.
+
+
 | Subphase | Acceptance criteria |
 |---|---|
-| R05.1 TERANG branding and invoice layout | Compare logo bounds, fonts, metadata, margins and billing table with the original. Record any missing assets. |
-| R05.2 TERANG equipment and pagination | Check empty, short and long groups, signature clearance, payment, footer and terms. Verify no clipped rows, overlaps or redundant pages. |
-| R05.3 PARATAXIS branding and layout | Compare background, title, logo, fonts, metadata and separate quantity/unit columns against the original. |
-| R05.4 PARATAXIS pricing and footer | Check each pricing mode with VAT on/off, payment, total, fixed tagline and footer. Verify signature absence. Use a slash with spaces between venue and event date in both preview and generated PDF, matching the owner reference: MENARA ASTRA / 30 NOV - 2 DES 2026. |
+| R05.1 (approved and complete) TERANG branding and invoice layout | Compare logo bounds, fonts, metadata, margins and billing table with the original. Record any missing assets. |
+| R05.2 (approved and complete) TERANG equipment and pagination | Check empty, short and long groups, signature clearance, payment, footer and terms. Verify no clipped rows, overlaps or redundant pages. |
+| R05.3 (approved and complete) PARATAXIS branding and layout | Compare background, title, logo, fonts, metadata and separate quantity/unit columns against the original. |
+| R05.4 (approved and complete) PARATAXIS pricing and footer | Check each pricing mode with VAT on/off, payment, total, fixed tagline and footer. Verify signature absence. Use a slash with spaces between venue and event date in both preview and generated PDF, matching the owner reference: MENARA ASTRA / 30 NOV - 2 DES 2026. |
 | R05.5 Actual PDF preview | Verify PDFKit parity for identical inputs, no writes or allocation, debouncing, stale-response rejection, retained last success and enlarged view. Record desktop/mobile timings. |
 | R05.6 Original versus generated PDF comparison | Compare matched cases page by page at equal scale for both templates. Record discrepancies and resolve visual blockers. |
 
