@@ -423,7 +423,7 @@ function ParataxisPreview({
   const showQty = model.sections.some((s) => s.rows.some((r) => r.quantity.trim() !== ""));
   const showUnit = model.sections.some((s) => s.rows.some((r) => r.unit.trim() !== ""));
   const showFreq = model.sections.some((s) => s.rows.some((r) => r.freq.trim() !== ""));
-  const showPrice = showQty || showFreq;
+  const showPrice = model.pricingMode === "ITEM";
 
   function resizeBy(kind: "logo" | "footer", factor: number) {
     const cb = kind === "logo" ? onLogoResize : onFooterResize;
@@ -597,9 +597,10 @@ function ParataxisPreview({
         <div className="inv-doc-totals-band">
           <div className="inv-doc-totals">
             <div className="inv-doc-subtotal">
-              <span>SUBTOTAL</span>
+              <span>{model.pricingMode === "PACKAGE" ? "PACKAGE" : "SUBTOTAL"}</span>
               <strong>{model.subtotal}</strong>
             </div>
+            {model.tax && <div className="inv-doc-subtotal"><span>{model.vatLabel}</span><strong>{model.tax}</strong></div>}
             {model.discount && (
               <div className="inv-doc-adj">
                 <span>DISCOUNT</span>
@@ -706,7 +707,8 @@ function SectionRows({
     <>
       <tr className="inv-doc-section-row">
         <td className="col-no">{section.numberLabel}</td>
-        <td colSpan={titleSpan}>{section.title}</td>
+        <td colSpan={titleSpan - 1}>{section.title}</td>
+        <td className="col-amount">{section.sectionAmount}</td>
       </tr>
       {section.rows.map((row, idx) => (
         <tr key={idx} className="inv-doc-item-row">

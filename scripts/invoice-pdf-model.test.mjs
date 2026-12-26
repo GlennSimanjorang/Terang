@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildInvoicePdfModel, displayInvoiceNumber } from "../lib/server/invoice-pdf-model.ts";
+import { eventDate, buildInvoicePdfModel, displayInvoiceNumber } from "../lib/server/invoice-pdf-model.ts";
 
 test("TERANG brackets only the sequence and keeps canonical and legacy references intact", () => {
   for (const [number, prefix, expected] of [
@@ -92,7 +92,7 @@ test("model for the INV/2026/0003 PARATAXIS fixture", () => {
   assert.equal(m.payment.dueDate, "17/12/2026");
   assert.equal(m.itemCount, 5);
   assert.equal(m.sections[0].numberLabel, "01");
-  assert.equal(m.project.detail, "Fixture Hall 2 Des 2026");
+  assert.equal(m.project.detail, "Fixture Hall 2 DES 2026");
   assert.equal(m.sections[0].rows[0].quantity, "");
   assert.equal(m.sections[0].rows[2].freq, "3");
   assert.equal(m.sections[0].rows[2].freqUnit, "Day");
@@ -180,4 +180,25 @@ test("footer size uses per-invoice override and issued snapshot", () => {
   );
   assert.equal(snapped.issuer.footerWidth, 260);
   assert.equal(snapped.issuer.footerHeight, 48);
+});
+
+test("PARATAXIS shared prices stay outside descriptive rows", () => {
+  const source = fixtureSource({ templateKey: "parataxis" });
+  source.sections[0].sectionPrice = 12345;
+  for (const pricingMode of ["PACKAGE", "SECTION"]) {
+    const model = buildInvoicePdfModel({ ...source, pricingMode });
+    assert.equal(model.pricingMode, pricingMode);
+    assert.equal(model.sections[0].sectionAmount, pricingMode === "SECTION" ? "Rp 12.345" : "");
+    for (const row of model.sections[0].rows) {
+      assert.equal(row.unitPrice, "");
+      assert.equal(row.amount, "");
+    }
+  }
+});
+
+test("DEC-07 date-only labels compress repeated months and years", () => {
+  assert.equal(eventDate("2026-07-26"), "26 JUL 2026");
+  assert.equal(eventDate("2026-07-26", "2026-07-28"), "26 - 28 JUL 2026");
+  assert.equal(eventDate("2026-11-30", "2026-12-02"), "30 NOV - 2 DES 2026");
+  assert.equal(eventDate("2026-12-30", "2027-01-02"), "30 DES 2026 - 2 JAN 2027");
 });

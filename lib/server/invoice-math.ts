@@ -173,9 +173,23 @@ export function moneyToNumber(value: bigint): number {
 
 export function hasLegacyBilling(invoice: {
   discountAmount: number | bigint;
+  vatBps?: number | null;
   taxAmount?: number | bigint;
   sections: { items: { freq: unknown }[] }[];
 }) {
-  return Boolean(invoice.discountAmount || invoice.taxAmount ||
+  return Boolean(invoice.discountAmount || (invoice.vatBps == null && invoice.taxAmount) ||
     invoice.sections.some(section => section.items.some(item => item.freq != null && Number(item.freq) !== 1)));
+}
+
+export function grossUp(amounts: number[], vatBps: number | null) {
+  const { subtotal } = invoiceTotals(amounts);
+  if (vatBps === null) return { subtotal, taxAmount: 0, total: subtotal };
+  if (!Number.isInteger(vatBps) || vatBps < 0 || vatBps >= 10000) {
+    throw new RangeError("VAT harus 0 hingga kurang dari 100%.");
+  }
+  const divisor = BigInt(10000 - vatBps);
+  const total = Number((BigInt(subtotal) * BigInt(10000) + divisor / BigInt(2)) / divisor);
+  const taxAmount = total - subtotal;
+  if (!Number.isSafeInteger(total) || taxAmount > MAX_MONEY) throw new RangeError("VAT melebihi batas.");
+  return { subtotal, taxAmount, total };
 }

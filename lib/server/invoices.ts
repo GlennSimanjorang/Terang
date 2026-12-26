@@ -6,7 +6,7 @@ import { ApiError, notFound, validationError } from "@/lib/server/api";
 import { prisma } from "@/lib/server/db";
 import {
   dateToIso,
-  invoiceTotals,
+  grossUp,
   isoToDate,
   lineAmount,
   moneyToNumber,
@@ -57,8 +57,12 @@ export type InvoiceSummaryDto = {
   dueDate: string | null;
   projectName: string;
   projectVenue: string | null;
+  projectEndDate: string | null;
   projectDate: string | null;
+  pricingMode: InvoiceRecord["pricingMode"];
+  packagePrice: number | null;
   subtotal: number;
+  vatBps: number | null;
   taxAmount: number;
   discountAmount: number;
   total: number;
@@ -88,6 +92,7 @@ export type InvoiceDto = InvoiceSummaryDto & {
   };
   preview: InvoicePdfModel;
   sections: Array<{
+    sectionPrice: number | null;
     id: string;
     order: number;
     title: string;
@@ -137,8 +142,12 @@ export function invoiceSummaryDto(record: SummaryRecord): InvoiceSummaryDto {
     dueDate: record.dueDate ? dateToIso(record.dueDate) : null,
     projectName: record.projectName,
     projectVenue: record.projectVenue,
+    projectEndDate: record.projectEndDate ? dateToIso(record.projectEndDate) : null,
     projectDate: record.projectDate ? dateToIso(record.projectDate) : null,
+    pricingMode: record.pricingMode,
+    packagePrice: record.packagePrice === null ? null : moneyToNumber(record.packagePrice),
     subtotal: moneyToNumber(record.subtotal),
+    vatBps: record.vatBps,
     taxAmount: moneyToNumber(record.taxAmount),
     discountAmount: moneyToNumber(record.discountAmount),
     total: moneyToNumber(record.total),
@@ -179,6 +188,7 @@ export function invoiceDto(record: InvoiceRecord): InvoiceDto {
     },
     preview: buildInvoicePdfModel(record),
     sections: record.sections.map((section) => ({
+      sectionPrice: section.sectionPrice === null ? null : moneyToNumber(section.sectionPrice),
       id: section.id,
       order: section.order,
       title: section.title,
@@ -243,28 +253,51 @@ function buildPreparedLinesAndTotals(
   input: InvoiceInput,
   templateKey: InvoiceTemplateKey,
 ) {
+  const pricingMode = input.pricingMode ?? (templateKey === "terang" ? "ITEM" : "PACKAGE");
+  if (templateKey === "terang" && pricingMode !== "ITEM") {
+    validationError("pricingMode", "TERANG hanya mendukung harga per item.");
+  }
+  if ((pricingMode === "PACKAGE") !== (input.packagePrice != null)) {
+    validationError("packagePrice", "Harga paket wajib dan hanya berlaku untuk mode paket.");
+  }
+  const packagePrice = input.packagePrice == null ? null : BigInt(input.packagePrice);
+  if (input.projectEndDate && (!input.projectDate || input.projectEndDate < input.projectDate)) {
+    validationError("projectEndDate", "Tanggal akhir harus sama atau setelah tanggal mulai.");
+  }
   const dueDate = input.dueDate || null;
   if (dueDate && dueDate < input.issueDate) {
     validationError("dueDate", "Tanggal jatuh tempo tidak boleh sebelum tanggal invoice.");
   }
 
   const allAmounts: number[] = [];
+  if (input.packagePrice != null) allAmounts.push(input.packagePrice);
+  input.sections.forEach((section, index) => {
+    if ((pricingMode === "SECTION") !== (section.sectionPrice != null)) {
+      validationError(`sections.${index}.sectionPrice`, "Harga bagian wajib dan hanya berlaku untuk mode per bagian.");
+    }
+    if (section.sectionPrice != null) allAmounts.push(section.sectionPrice);
+  });
   const preparedSections = input.sections.map((section, sectionIndex) => ({
     order: (sectionIndex + 1) * 10,
     title: section.title,
+    sectionPrice: section.sectionPrice == null ? null : BigInt(section.sectionPrice),
     items: section.items.map((item, itemIndex) => {
       const quantity = item.quantity ?? null;
       const freq = templateKey === "terang" ? item.freq ?? null : null;
+      if (pricingMode === "ITEM" ? item.unitPrice == null : !!item.unitPrice) {
+        validationError(`sections.${sectionIndex}.items.${itemIndex}.unitPrice`, "Periksa harga item sesuai mode.");
+      }
+      const unitPrice = item.unitPrice ?? 0;
       let amount: number;
       try {
-        amount = lineAmount(quantity, item.unitPrice, freq ?? 1);
+        amount = lineAmount(quantity, unitPrice, freq ?? 1);
       } catch (error) {
         validationError(
           `sections.${sectionIndex}.items.${itemIndex}.unitPrice`,
           error instanceof Error ? error.message : "Nominal item tidak valid.",
         );
       }
-      allAmounts.push(amount);
+      if (pricingMode === "ITEM") allAmounts.push(amount);
       return {
         order: (itemIndex + 1) * 10,
         description: item.description,
@@ -272,17 +305,19 @@ function buildPreparedLinesAndTotals(
         unit: blankToNull(item.unit),
         freq,
         freqUnit: templateKey === "terang" ? blankToNull(item.freqUnit) : null,
-        unitPrice: BigInt(item.unitPrice),
+        unitPrice: BigInt(unitPrice),
         amount: BigInt(amount),
       };
     }),
   }));
 
+  const vatBps = input.vatBps ?? null;
+  if (templateKey === "terang" && vatBps !== null) validationError("vatBps", "VAT hanya untuk PARATAXIS.");
   const discountAmount = 0;
-  let totals: { subtotal: number; total: number };
+  let totals: ReturnType<typeof grossUp>;
   try {
     // PPN is completely removed: always 0 tax for saved invoices.
-    totals = invoiceTotals(allAmounts, discountAmount, 0);
+    totals = grossUp(allAmounts, vatBps);
   } catch (error) {
     validationError(
       "discountAmount",
@@ -306,11 +341,15 @@ function buildPreparedLinesAndTotals(
     issueDate: isoToDate(input.issueDate),
     dueDate: dueDate ? isoToDate(dueDate) : null,
     projectVenue: blankToNull(input.projectVenue),
+    projectEndDate: input.projectEndDate ? isoToDate(input.projectEndDate) : null,
     projectDate: input.projectDate ? isoToDate(input.projectDate) : null,
     notes: templateKey === "terang" ? null : blankToNull(input.notes),
+    pricingMode,
+    packagePrice,
     subtotal: BigInt(totals.subtotal),
     discountAmount: BigInt(discountAmount),
-    taxAmount: BigInt(0),
+    vatBps,
+    taxAmount: BigInt(totals.taxAmount),
     total: BigInt(totals.total),
     sections: preparedSections,
     specs: preparedSpecs,
@@ -418,9 +457,13 @@ export async function createInvoice(input: InvoiceInput, userId: string, key: st
           dueDate: prepared.dueDate,
           projectName: input.projectName,
           projectVenue: prepared.projectVenue,
+          projectEndDate: prepared.projectEndDate,
           projectDate: prepared.projectDate,
+          pricingMode: prepared.pricingMode,
+          packagePrice: prepared.packagePrice,
           subtotal: prepared.subtotal,
           discountAmount: prepared.discountAmount,
+          vatBps: prepared.vatBps,
           taxAmount: prepared.taxAmount,
           total: prepared.total,
           notes: prepared.notes,
@@ -429,6 +472,7 @@ export async function createInvoice(input: InvoiceInput, userId: string, key: st
             create: prepared.sections.map((section) => ({
               order: section.order,
               title: section.title,
+              sectionPrice: section.sectionPrice,
               items: { create: section.items },
             })),
           },
@@ -465,20 +509,23 @@ export async function updateInvoice(id: string, input: InvoiceInput, revision: n
     }
 
     const templateKey = inferTemplateKey(existing.issuer);
-    const prepared = buildPreparedLinesAndTotals(input, templateKey);
+    const prepared = buildPreparedLinesAndTotals({
+      ...input,
+      pricingMode: input.pricingMode ?? existing.pricingMode,
+    }, templateKey);
 
     // Keep historical rows and adjustments together on metadata-only edits.
 
     const preserveBilling = templateKey === "parataxis" && hasLegacyBilling(existing);
     if (preserveBilling) {
-      const unchanged = existing.sections.length === input.sections.length && existing.sections.every((section, index) => {
+      const unchanged = prepared.vatBps === existing.vatBps && prepared.pricingMode === existing.pricingMode && existing.sections.length === input.sections.length && existing.sections.every((section, index) => {
         const next = input.sections[index];
         return next.title === section.title && next.items.length === section.items.length &&
           section.items.every((item, position) => {
             const line = next.items[position];
             return line.description === item.description && (line.unit || null) === item.unit &&
               (line.quantity ?? null) === (item.quantity === null ? null : Number(item.quantity)) &&
-              BigInt(line.unitPrice) === item.unitPrice;
+              line.unitPrice != null && BigInt(line.unitPrice) === item.unitPrice;
           });
       });
       if (!unchanged) validationError("sections", "Rincian tagihan lama tidak dapat diubah. Legacy billing lines cannot be changed.");
@@ -524,10 +571,14 @@ export async function updateInvoice(id: string, input: InvoiceInput, revision: n
         dueDate: prepared.dueDate,
         projectName: input.projectName,
         projectVenue: prepared.projectVenue,
+        projectEndDate: prepared.projectEndDate,
         projectDate: prepared.projectDate,
         ...(!preserveBilling && {
+          pricingMode: prepared.pricingMode,
+          packagePrice: prepared.packagePrice,
           subtotal: prepared.subtotal,
           discountAmount: prepared.discountAmount,
+          vatBps: prepared.vatBps,
           taxAmount: prepared.taxAmount,
           total: prepared.total,
         }),
@@ -537,6 +588,7 @@ export async function updateInvoice(id: string, input: InvoiceInput, revision: n
           create: prepared.sections.map((section) => ({
             order: section.order,
             title: section.title,
+            sectionPrice: section.sectionPrice,
             items: { create: section.items },
           })),
         },

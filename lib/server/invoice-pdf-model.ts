@@ -75,6 +75,7 @@ export type InvoicePdfModel = {
   };
   sections: Array<{
     numberLabel: string;
+    sectionAmount: string;
     title: string;
     rows: Array<{
       description: string;
@@ -87,8 +88,10 @@ export type InvoicePdfModel = {
     }>;
   }>;
   specs: InvoicePdfSpecGroup[];
+  pricingMode: "ITEM" | "PACKAGE" | "SECTION";
   subtotal: string;
   discount: string | null;
+  vatLabel: string | null;
   tax: string | null;
   total: string;
   payment: {
@@ -145,9 +148,12 @@ export type PdfSource = {
   customerPhone?: string | null;
   projectName: string;
   projectVenue: string | null;
+  projectEndDate?: Date | string | null;
   projectDate: Date | string | null;
+  pricingMode?: "ITEM" | "PACKAGE" | "SECTION";
   subtotal: bigint | number;
   discountAmount: bigint | number;
+  vatBps?: number | null;
   taxAmount: bigint | number;
   total: bigint | number;
   logoWidth: number | null;
@@ -190,6 +196,7 @@ export type PdfSource = {
     accountName: string;
   };
   sections: Array<{
+    sectionPrice?: bigint | number | null;
     title: string;
     items: Array<{
       description: string;
@@ -257,6 +264,16 @@ function dateShort(iso: string): string {
   return `${day}/${month}/${year}`;
 }
 
+export function eventDate(start: string, end?: string | null) {
+  const months = "JAN FEB MAR APR MEI JUN JUL AGU SEP OKT NOV DES".split(" ");
+  const [year, month, day] = start.split("-").map(Number);
+  const single = `${day} ${months[month - 1]} ${year}`;
+  if (!end) return single;
+  const [lastYear, lastMonth, lastDay] = end.split("-").map(Number);
+  const first = year !== lastYear ? single : month !== lastMonth ? `${day} ${months[month - 1]}` : String(day);
+  return `${first} - ${lastDay} ${months[lastMonth - 1]} ${lastYear}`;
+}
+
 function dateLong(iso: string): string {
   const [year, month, day] = iso.split("-");
   const monthLabel = SHORT_MONTHS_ID[Number(month) - 1] ?? month;
@@ -316,6 +333,7 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
     docCode,
     issuerName,
   );
+  const pricingMode = source.pricingMode ?? "ITEM";
   const isTerang = templateKey === "terang";
 
   const issuer = {
@@ -359,7 +377,7 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
 
   const issueIso = toIso(source.issueDate);
   const dueIso = source.dueDate ? toIso(source.dueDate) : null;
-  const projectDateLabel = source.projectDate ? dateLong(toIso(source.projectDate)) : null;
+  const projectDateLabel = source.projectDate ? eventDate(toIso(source.projectDate), source.projectEndDate ? toIso(source.projectEndDate) : null) : null;
   const projectVenue = source.projectVenue?.trim() || null;
   const projectDetailParts = [projectVenue, projectDateLabel].filter(Boolean);
   const projectDetail = projectDetailParts.length ? projectDetailParts.join(" ") : null;
@@ -385,6 +403,7 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
       detail: projectDetail,
     },
     sections: source.sections.map((section, index) => ({
+      sectionAmount: pricingMode === "SECTION" ? rupiahSpaced(toNum(section.sectionPrice ?? 0)) : "",
       numberLabel: String(index + 1).padStart(2, "0"),
       title: section.title,
       rows: section.items.map((item) => ({
@@ -393,16 +412,18 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
         unit: item.unit?.trim() || "",
         freq: formatDecimal(item.freq),
         freqUnit: item.freqUnit?.trim() || "",
-        unitPrice: isTerang ? amount(toNum(item.unitPrice)) : rupiahSpaced(toNum(item.unitPrice)),
-        amount: isTerang ? amount(toNum(item.amount)) : rupiahSpaced(toNum(item.amount)),
+        unitPrice: isTerang ? amount(toNum(item.unitPrice)) : pricingMode === "ITEM" ? rupiahSpaced(toNum(item.unitPrice)) : "",
+        amount: isTerang ? amount(toNum(item.amount)) : pricingMode === "ITEM" ? rupiahSpaced(toNum(item.amount)) : "",
       })),
     })),
     specs: groupSpecs(source.specs),
+    pricingMode,
     subtotal: rupiah(toNum(source.subtotal)),
     discount: !isTerang && discountVal > 0 ? rupiah(discountVal) : null,
     // PPN feature is removed; never render a PPN/TAX row in preview or PDF.
     // Legacy invoices retain their stored `total` untouched.
-    tax: null,
+    vatLabel: !isTerang && source.vatBps != null ? `VAT ${source.vatBps / 100}%` : null,
+    tax: !isTerang && source.vatBps != null ? rupiah(toNum(source.taxAmount)) : null,
     total: isTerang ? amount(toNum(source.total)) : idr(toNum(source.total)),
     payment: {
       bankName: paymentBank.bankName,

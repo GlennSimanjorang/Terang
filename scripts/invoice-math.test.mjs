@@ -96,3 +96,12 @@ test("formatting", () => {
   assert.equal(formatDateIdLong("2026-12-02"), "2 Des 2026");
   assert.equal(formatDateIdLong("2026-05-09"), "9 Mei 2026");
 });
+
+test("gross-up rounds once and rejects invalid rates and overflow", async () => {
+  const { grossUp, MAX_MONEY } = await import("../lib/server/invoice-math.ts");
+  assert.deepEqual(grossUp([30000000], 250), { subtotal: 30000000, taxAmount: 769231, total: 30769231 });
+  assert.equal(grossUp([123], null).total, 123);
+  assert.equal(grossUp([1], 6000).total, 3);
+  for (const rate of [-1, 1.5, NaN, Infinity, 10000]) assert.throws(() => grossUp([1], rate));
+  assert.throws(() => grossUp([MAX_MONEY], 9999));
+});

@@ -20,6 +20,7 @@ import { InvoicePreview } from "./invoice-preview";
 import { displayInvoiceNumber } from "@/lib/server/invoice-pdf-model";
 import { TableSkeleton } from "./skeleton";
 import { LoadError, NoResults, WorkspaceState, retryableLoad } from "./workspace-state";
+import { eventDate } from "@/lib/server/invoice-pdf-model";
 import { formatDateIdLong, formatRupiah } from "@/lib/server/invoice-format";
 
 const backIcon = "M19 12H5m6-6-6 6 6 6";
@@ -438,7 +439,7 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
           <div><small>{t("Tanggal Invoice", "Invoice Date")}</small><div>{formatDateIdLong(invoice.issueDate)}</div></div>
           <div><small>{t("Tgl Jatuh Tempo", "Due Date")}</small><div>{invoice.dueDate ? formatDateIdLong(invoice.dueDate) : "—"}</div></div>
           {invoice.projectDate && (
-            <div><small>{t("Tanggal Acara", "Event Date")}</small><div>{formatDateIdLong(invoice.projectDate)}</div></div>
+            <div><small>{t("Tanggal Acara", "Event Date")}</small><div>{eventDate(invoice.projectDate, invoice.projectEndDate)}</div></div>
           )}
         </div>
 
@@ -475,6 +476,7 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
 
         <div className="cms-invoice-detail-totals">
           <div>{t("Subtotal", "Subtotal")}: <strong>{formatRupiah(invoice.subtotal)}</strong></div>
+          {invoice.vatBps != null && <div>VAT {invoice.vatBps / 100}% <strong>{formatRupiah(invoice.taxAmount)}</strong></div>}
           {invoice.discountAmount > 0 && invoice.templateKey !== "terang" && (
             <div>{t("Diskon", "Discount")}: - {formatRupiah(invoice.discountAmount)}</div>
           )}

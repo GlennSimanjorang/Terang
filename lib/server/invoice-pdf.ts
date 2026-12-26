@@ -655,7 +655,7 @@ function renderParataxisPdf(
     const showQty = model.sections.some((s) => s.rows.some((r) => r.quantity));
     const showUnit = model.sections.some((s) => s.rows.some((r) => r.unit));
     const showFreq = model.sections.some((s) => s.rows.some((r) => r.freq));
-    const showPrice = showQty || showFreq;
+    const showPrice = model.pricingMode === "ITEM";
 
     const cols = {
       no: { x: left + 6, w: 24 },
@@ -698,12 +698,18 @@ function renderParataxisPdf(
     };
 
     for (const section of model.sections) {
-      ensureTableSpace(26);
+      doc.font(names.bodyBold).fontSize(9);
+      const titleWidth = cols.amount.x - cols.desc.x - 6;
+      ensureTableSpace(doc.heightOfString(section.title, { width: titleWidth }) + 20);
       const secY = doc.y + 4;
       doc.font(names.bodyBold).fontSize(9).fillColor(TEXT_DARK);
       doc.text(section.numberLabel, cols.no.x, secY, { width: cols.no.w });
-      doc.text(section.title, cols.desc.x, secY, { width: cols.amount.x - cols.desc.x });
-      doc.y = Math.max(doc.y, secY + 16);
+      doc.text(section.title, cols.desc.x, secY, { width: titleWidth });
+      const titleBottom = doc.y;
+      if (section.sectionAmount) {
+        doc.fontSize(7).text(section.sectionAmount, cols.amount.x, secY, { width: cols.amount.w, align: "right", lineBreak: false });
+      }
+      doc.y = Math.max(titleBottom + 4, secY + 16);
 
       for (const row of section.rows) {
         doc.font(names.body).fontSize(9);
@@ -719,27 +725,30 @@ function renderParataxisPdf(
           const freqLabel = [row.freq, row.freqUnit].filter(Boolean).join(" ");
           doc.text(freqLabel, cols.freq.x, ry, { width: cols.freq.w, align: "right", lineBreak: false });
         }
-        if (showPrice) doc.text(row.unitPrice, cols.price.x, ry, { width: cols.price.w, align: "right", lineBreak: false });
-        doc.font(names.bodyBold).text(row.amount, cols.amount.x, ry, { width: cols.amount.w, align: "right", lineBreak: false });
+        if (showPrice) doc.fontSize(7).text(row.unitPrice, cols.price.x, ry, { width: cols.price.w, align: "right", lineBreak: false });
+        doc.font(names.bodyBold).fontSize(7).text(row.amount, cols.amount.x, ry, { width: cols.amount.w, align: "right", lineBreak: false });
         doc.y = ry + rowH - 1;
       }
       doc.y += 4;
     }
 
     // Totals block (no PPN/TAX row per refinement v2 §3.4)
-    const adjRows = model.discount ? 1 : 0;
+    const adjRows = Number(!!model.discount) + Number(!!model.tax);
     const rowsH = 12 + 18 + adjRows * 16 + 8;
     const limeH = 36;
     ensureSpace(rowsH + limeH + 20);
     const bandTop = doc.y + 10;
-    const totalsX = right - TOTALS_WIDTH;
+    // Reserve enough space for the largest supported whole-IDR totals.
+    doc.font(names.bodyBold).fontSize(13);
+    const totalWidth = doc.widthOfString(model.total) + LIME_WIDTH + 12;
+    const totalsX = right - Math.max(TOTALS_WIDTH, totalWidth);
     const valueW = right - (totalsX + 100);
 
     doc.save().rect(0, bandTop, pageWidth, rowsH + limeH).fill(SUBTOTAL_BG).restore();
 
     let ty = bandTop + 12;
     doc.font(names.bodyBold).fontSize(9).fillColor(TEXT_DARK);
-    doc.text("SUBTOTAL", totalsX + 10, ty, { width: 90, lineBreak: false });
+    doc.text(model.pricingMode === "PACKAGE" ? "PACKAGE" : "SUBTOTAL", totalsX + 10, ty, { width: 90, lineBreak: false });
     doc.text(model.subtotal, totalsX + 100, ty, { width: valueW, align: "right", lineBreak: false });
     ty += 18;
 
@@ -750,6 +759,11 @@ function renderParataxisPdf(
       ty += 16;
     }
 
+    if (model.tax && model.vatLabel) {
+      doc.font(names.body).fontSize(9).fillColor(TEXT_DARK);
+      doc.text(model.vatLabel, totalsX + 10, ty, { width: 90, lineBreak: false });
+      doc.text(model.tax, totalsX + 100, ty, { width: valueW, align: "right", lineBreak: false });
+    }
     const limeY = bandTop + rowsH;
     doc.save().rect(totalsX, limeY, LIME_WIDTH, limeH).fill(model.issuer.accentColor).restore();
     doc.font(names.display).fontSize(11).fillColor(TEXT_DARK);

@@ -56,10 +56,11 @@ const itemSchema = z.strictObject({
   unit: z.string().trim().max(20, "Maksimal 20 karakter.").nullish(),
   freq: decimalNumber("Frekuensi").nullish(),
   freqUnit: z.string().trim().max(20, "Maksimal 20 karakter.").nullish(),
-  unitPrice: moneyInt,
+  unitPrice: moneyInt.optional(),
 });
 
 const sectionSchema = z.strictObject({
+  sectionPrice: moneyInt.nullish(),
   title: z.string().trim().min(1, "Judul bagian wajib diisi.").max(80, "Maksimal 80 karakter."),
   items: z.array(itemSchema).min(1, "Setiap bagian minimal memiliki 1 item.").max(200, "Maksimal 200 item."),
 });
@@ -81,6 +82,10 @@ export const invoiceInputSchema = z.strictObject({
   projectName: z.string().trim().min(1, "Nama acara / proyek wajib diisi.").max(160, "Maksimal 160 karakter."),
   projectVenue: z.string().trim().max(160, "Maksimal 160 karakter.").nullish(),
   projectDate: optionalIsoDate,
+  projectEndDate: optionalIsoDate,
+  vatBps: z.number().int().min(0).max(9999).nullish(),
+  pricingMode: z.enum(["ITEM", "PACKAGE", "SECTION"]).optional(),
+  packagePrice: moneyInt.nullish(),
   // Retain the R03 request shape for receipt digests. The server applies template rules after issuer lookup.
   discountAmount: moneyInt.optional().default(0),
   logoWidth: logoWidthNumber.nullish(),

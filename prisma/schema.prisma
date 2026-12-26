@@ -308,7 +308,15 @@ model InvoiceSequence {
   @@id([issuerId, year])
 }
 
+enum InvoicePricingMode {
+  ITEM
+  PACKAGE
+  SECTION
+}
+
 model Invoice {
+  pricingMode     InvoicePricingMode @default(ITEM)
+  packagePrice    BigInt?
   id              String        @id @default(cuid())
   issuerId        String
   number          String?
@@ -327,9 +335,11 @@ model Invoice {
   bankAccountId   String
   projectName     String
   projectVenue    String?
+  projectEndDate  DateTime?     @db.Date
   projectDate     DateTime?     @db.Date
   subtotal        BigInt        @default(0)
   discountAmount  BigInt        @default(0)
+  vatBps          Int?
   taxAmount       BigInt        @default(0)
   total           BigInt        @default(0)
   notes           String?
@@ -359,6 +369,7 @@ model Invoice {
 }
 
 model InvoiceSection {
+  sectionPrice BigInt?
   id        String @id @default(cuid())
   invoiceId String
   order     Int    @default(0)

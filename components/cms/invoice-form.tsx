@@ -5,7 +5,7 @@ import { api, CmsError, Feedback, PendingButton, useConfirm, useLanguage, useToa
 import type { IssuerDto } from "./invoice-masters";
 import { InvoicePreview } from "./invoice-preview";
 import { formatRupiah } from "@/lib/server/invoice-format";
-import { hasLegacyBilling, invoiceTotals, isValidFreq, isValidQuantity, lineAmount, todayIso } from "@/lib/server/invoice-math";
+import { hasLegacyBilling, grossUp, isValidFreq, isValidQuantity, lineAmount, todayIso } from "@/lib/server/invoice-math";
 import {
   buildInvoicePdfModel,
   INVOICE_DEFAULT_ACCENT,
@@ -28,9 +28,13 @@ export type InvoiceSummaryDto = {
   dueDate: string | null;
   projectName: string;
   projectVenue: string | null;
+  projectEndDate: string | null;
   projectDate: string | null;
+  pricingMode: "ITEM" | "PACKAGE" | "SECTION";
+  packagePrice: number | null;
   subtotal: number;
   discountAmount: number;
+  vatBps: number | null;
   taxAmount: number;
   total: number;
   logoWidth: number | null;
@@ -59,6 +63,7 @@ export type InvoiceDto = InvoiceSummaryDto & {
   };
   preview: InvoicePdfModel;
   sections: Array<{
+    sectionPrice: number | null;
     id: string;
     order: number;
     title: string;
@@ -96,6 +101,7 @@ type ItemDraft = {
 };
 
 type SectionDraft = {
+  sectionPrice?: string;
   title: string;
   items: ItemDraft[];
 };
@@ -238,12 +244,19 @@ export function InvoiceForm({
 
   const [projectName, setProjectName] = useState(invoice?.projectName ?? "");
   const [projectVenue, setProjectVenue] = useState(invoice?.projectVenue ?? "");
+  const [vatEnabled, setVatEnabled] = useState(invoice?.vatBps != null);
+  const [rate, setRate] = useState(String((invoice?.vatBps ?? 250) / 100));
+  const [range, setRange] = useState(!!invoice?.projectEndDate);
+  const [endDate, setEndDate] = useState(invoice?.projectEndDate ?? "");
   const [projectDate, setProjectDate] = useState(invoice?.projectDate ?? "");
   const [notes, setNotes] = useState(invoice?.notes ?? "");
 
+  const [mode, setMode] = useState<InvoiceDto["pricingMode"]>(invoice?.pricingMode ?? "PACKAGE");
+  const [packagePrice, setPackagePrice] = useState(String(invoice?.packagePrice ?? 0));
   const [sections, setSections] = useState<SectionDraft[]>(() =>
     invoice?.sections.length
       ? invoice.sections.map((s) => ({
+          sectionPrice: String(s.sectionPrice ?? 0),
           title: s.title,
           items: s.items.map((i) => ({
             description: i.description,
@@ -284,8 +297,11 @@ export function InvoiceForm({
     customerPhone,
     projectName,
     projectVenue,
+    range, endDate, vatEnabled, rate,
     projectDate,
     notes,
+    mode,
+    packagePrice,
     sections,
     specs,
   });
@@ -339,7 +355,31 @@ export function InvoiceForm({
 
   const isTerang = templateKey === "terang";
 
+  const pricingMode = isTerang ? "ITEM" : mode;
   const preserveBilling = !isTerang && invoice && hasLegacyBilling(invoice);
+  function changePricing(next: InvoiceDto["pricingMode"]) {
+    if (next === mode || preserveBilling) return;
+    const populated = Number(packagePrice) !== 0 || sections.length > 1 || sections.some((section) =>
+      Number(section.sectionPrice ?? 0) !== 0 || section.items.length > 1 ||
+      section.items.some((item) => item.description.trim() || Number(item.unitPrice) !== 0 ||
+        item.quantity !== "1" || item.unit !== "Unit"),
+    );
+    if (!populated) {
+      setMode(next);
+      return;
+    }
+    confirmNeutral(
+      {
+        title: t("Ubah mode harga?", "Change pricing mode?"),
+        description: t(
+          "Harga dan total dapat berubah. Rincian tetap tersimpan. Harga tidak dikonversi.",
+          "Prices and totals may change. Billing details are retained. Prices are not converted.",
+        ),
+        label: t("Ubah mode", "Change mode"),
+      },
+      () => setMode(next),
+    );
+  }
   function handleSelectTemplate(nextIssuer: IssuerDto) {
     if (invoice) return; // Template locked on edit
     setCreateTemplate(nextIssuer.templateKey);
@@ -357,7 +397,7 @@ export function InvoiceForm({
     for (const item of section.items) {
       const qty = item.quantity.trim() === "" ? null : Number(item.quantity);
       const freq = !isTerang || item.freq.trim() === "" ? null : Number(item.freq);
-      const price = Number(item.unitPrice || "0");
+      const price = pricingMode === "ITEM" ? Number(item.unitPrice || "0") : 0;
       try {
         const amt = preserveBilling ? invoice.sections[rowAmounts.length]?.items[secAmounts.length]?.amount ?? Number.NaN : lineAmount(qty, price, freq ?? 1);
         secAmounts.push(amt);
@@ -370,10 +410,15 @@ export function InvoiceForm({
   }
 
   const amountsValid = allAmounts.length > 0 && !rowAmounts.flat().some(Number.isNaN);
-  let previewTotals: { subtotal: number; total: number } | null = null;
+  const applyVat = !isTerang && !preserveBilling && vatEnabled;
+  const vatBps = applyVat ? (/^\d+([.,]\d{1,2})?$/.test(rate) ? Math.round(Number(rate.replace(",", ".")) * 100) : NaN) : null;
+  let previewTotals: ReturnType<typeof grossUp> | null = null;
   if (amountsValid) {
     try {
-      previewTotals = preserveBilling ? invoice : invoiceTotals(allAmounts, 0, 0);
+      previewTotals = preserveBilling ? invoice : grossUp(
+        pricingMode === "PACKAGE" ? [Number(packagePrice)] :
+        pricingMode === "SECTION" ? sections.map((section) => Number(section.sectionPrice ?? 0)) : allAmounts, vatBps,
+      );
     } catch {
       previewTotals = null;
     }
@@ -393,10 +438,13 @@ export function InvoiceForm({
     customerPhone: customerPhone.trim() || null,
     projectName: projectName.trim() || t("Nama Acara", "Event Name"),
     projectVenue: projectVenue.trim() || null,
+    projectEndDate: range && endDate >= projectDate ? endDate || null : null,
     projectDate: safeProjDate,
+    pricingMode,
     subtotal: previewTotals?.subtotal ?? 0,
     discountAmount: preserveBilling ? invoice.discountAmount : 0,
-    taxAmount: preserveBilling ? invoice.taxAmount : 0,
+    vatBps,
+    taxAmount: previewTotals?.taxAmount ?? 0,
     total: previewTotals?.total ?? 0,
     logoWidth: invoice?.logoWidth ?? null,
     logoHeight: invoice?.logoHeight ?? null,
@@ -461,13 +509,14 @@ export function InvoiceForm({
       accountName: selectedIssuer?.bankAccount?.accountName ?? "—",
     },
     sections: sections.map((sec, sIdx) => ({
+      sectionPrice: pricingMode === "SECTION" ? Number(sec.sectionPrice ?? 0) : null,
       title: sec.title.trim() || t("BAGIAN", "SECTION"),
       items: sec.items.map((item, iIdx) => {
         const qty = item.quantity.trim() === "" ? null : Number(item.quantity);
         const freq = (!isTerang && !preserveBilling) || item.freq.trim() === "" ? null : Number(item.freq);
         const validQty = qty !== null && isValidQuantity(qty) ? qty : null;
         const validFreq = freq !== null && isValidFreq(freq) ? freq : null;
-        const unitPrice = safeInt(item.unitPrice || "0", 0);
+        const unitPrice = pricingMode !== "ITEM" ? 0 : safeInt(item.unitPrice || "0", 0);
         const rawAmt = rowAmounts[sIdx]?.[iIdx];
         return {
           description: item.description.trim() || t("Deskripsi item…", "Item description…"),
@@ -625,6 +674,8 @@ export function InvoiceForm({
     event.preventDefault();
     if (submitting.current) return;
     const nextClientErrors: Record<string, string> = {};
+    if (range && (!projectDate || !endDate || endDate < projectDate)) nextClientErrors.projectEndDate = t("Periksa rentang tanggal.", "Check date range.");
+    if (!previewTotals) nextClientErrors.vatBps = t("Periksa harga dan VAT.", "Check prices and VAT.");
     if (!issuerId) nextClientErrors.issuerId = t("Template wajib dipilih.", "Template is required.");
     if (!customerName.trim()) nextClientErrors["customer.name"] = t("Nama perusahaan / pelanggan wajib diisi.", "Company / customer name is required.");
     if (!projectName.trim()) nextClientErrors.projectName = t("Nama acara / proyek wajib diisi.", "Event / project name is required.");
@@ -644,6 +695,9 @@ export function InvoiceForm({
     setError(undefined);
     try {
       const payload = {
+        vatBps,
+        pricingMode,
+        packagePrice: pricingMode === "PACKAGE" ? Number(packagePrice) : null,
         issuerId,
         customer: {
           name: customerName.trim(),
@@ -655,9 +709,11 @@ export function InvoiceForm({
         dueDate: dueDate.trim() || null,
         projectName: projectName.trim(),
         projectVenue: projectVenue.trim() || null,
+        projectEndDate: range ? endDate : null,
         projectDate: projectDate.trim() || null,
         notes: (!isTerang && notes.trim()) || null,
         sections: sections.map((sec) => ({
+          sectionPrice: pricingMode === "SECTION" ? Number(sec.sectionPrice ?? 0) : null,
           title: sec.title.trim() || "EQUIPMENT",
           items: sec.items.map((item) => ({
             description: item.description.trim(),
@@ -665,7 +721,7 @@ export function InvoiceForm({
             unit: item.unit.trim() || null,
             freq: !isTerang || item.freq.trim() === "" ? null : Number(item.freq),
             freqUnit: (isTerang && item.freqUnit.trim()) || null,
-            unitPrice: Number(item.unitPrice || "0"),
+            unitPrice: pricingMode === "ITEM" ? Number(item.unitPrice || "0") : 0,
           })),
         })),
         specs: isTerang
@@ -892,8 +948,20 @@ export function InvoiceForm({
               </label>
               <label className="cms-field">
                 <span>{t("Tanggal Acara", "Event Date")}</span>
-                <input type="date" value={projectDate} onChange={(e) => setProjectDate(e.target.value)} />
+                <select value={range ? "range" : "single"} onChange={(e) => setRange(e.target.value === "range")}>
+                  <option value="single">{t("Tanggal tunggal", "Single Date")}</option>
+                  <option value="range">{t("Rentang tanggal", "Date Range")}</option>
+                </select>
               </label>
+              <label className="cms-field">
+                {range ? t("Tanggal mulai", "Start date") : t("Tanggal acara", "Event date")}
+                <input type="date" required={range} value={projectDate} onChange={(e) => setProjectDate(e.target.value)} />
+              </label>
+              {range && <label className="cms-field">
+                {t("Tanggal akhir", "End date")}
+                <input type="date" required min={projectDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+                {endDate && endDate < projectDate && <span role="alert">{t("Tanggal akhir mendahului tanggal mulai.", "End date precedes start date.")}</span>}
+              </label>}
             </div>
           </fieldset>
 
@@ -910,6 +978,22 @@ export function InvoiceForm({
           {/* Billing Line Items */}
           {preserveBilling && <p role="status">{t("Rincian dan total tagihan lama dikunci.", "Historical billing lines and totals are locked.")}</p>}
           <fieldset disabled={!!preserveBilling} className="cms-invoice-fieldset">
+            {!isTerang && (
+              <label>
+                {t("Mode harga", "Pricing mode")}
+                <select value={mode} onChange={(e) => changePricing(e.target.value as InvoiceDto["pricingMode"])}>
+                  <option value="ITEM">{t("Per item", "Per Item")}</option>
+                  <option value="PACKAGE">{t("Paket", "Package")}</option>
+                  <option value="SECTION">{t("Per bagian", "Per Section")}</option>
+                </select>
+              </label>
+            )}
+            {pricingMode === "PACKAGE" && (
+              <label>
+                {t("Harga paket (Rp)", "Package price (Rp)")}
+                <RupiahInput id={`${formId}-packagePrice`} required value={packagePrice} onChange={setPackagePrice} />
+              </label>
+            )}
             <div className="cms-invoice-section-head-bar">
               <legend>{t("Item Tagihan", "Line Items")}</legend>
               <button
@@ -945,6 +1029,17 @@ export function InvoiceForm({
                   )}
 
                   <div className="cms-invoice-items-list">
+                    {pricingMode === "SECTION" && (
+                      <label>
+                        {t("Harga bagian (Rp)", "Section price (Rp)")}
+                        <RupiahInput
+                          id={`${formId}-section-${sIdx}-price`}
+                          required
+                          value={section.sectionPrice ?? "0"}
+                          onChange={(sectionPrice) => setSections((prev) => prev.map((s, i) => i === sIdx ? { ...s, sectionPrice } : s))}
+                        />
+                      </label>
+                    )}
                     {section.items.map((item, iIdx) => {
                       const rowAmt = rowAmounts[sIdx]?.[iIdx];
                       return (
@@ -1006,19 +1101,23 @@ export function InvoiceForm({
                             />
                           </label>
                           </>}
-                          <label className="cms-invoice-item-field cms-invoice-item-price">
-                            <span className="cms-invoice-item-label">{t("Unit Price (Rp)", "Unit Price (Rp)")}</span>
-                            <RupiahInput
-                              id={`${formId}-item-${sIdx}-${iIdx}-unitPrice`}
-                              required
-                              value={item.unitPrice}
-                              onChange={(val) => setSections((prev) => prev.map((s, si) => si === sIdx ? { ...s, items: s.items.map((it, ii) => ii === iIdx ? { ...it, unitPrice: val } : it) } : s))}
-                            />
-                          </label>
-                          <div className="cms-invoice-item-amount">
-                            <span className="cms-invoice-item-label">{preserveBilling ? "Total" : isTerang ? t("Total (Qty ? Freq ? Harga)", "Total (Qty ? Freq ? Price)") : t("Total (Qty ? Harga)", "Total (Qty ? Price)")}</span>
-                            <strong>{Number.isFinite(rowAmt) ? formatRupiah(rowAmt) : "—"}</strong>
-                          </div>
+                          {pricingMode === "ITEM" && (
+                            <>
+                              <label className="cms-invoice-item-field cms-invoice-item-price">
+                                <span className="cms-invoice-item-label">{t("Unit Price (Rp)", "Unit Price (Rp)")}</span>
+                                <RupiahInput
+                                  id={`${formId}-item-${sIdx}-${iIdx}-unitPrice`}
+                                  required
+                                  value={item.unitPrice}
+                                  onChange={(val) => setSections((prev) => prev.map((s, si) => si === sIdx ? { ...s, items: s.items.map((it, ii) => ii === iIdx ? { ...it, unitPrice: val } : it) } : s))}
+                                />
+                              </label>
+                              <div className="cms-invoice-item-amount">
+                                <span className="cms-invoice-item-label">{preserveBilling ? "Total" : isTerang ? t("Total (Qty ? Freq ? Harga)", "Total (Qty ? Freq ? Price)") : t("Total (Qty ? Harga)", "Total (Qty ? Price)")}</span>
+                                <strong>{Number.isFinite(rowAmt) ? formatRupiah(rowAmt) : "—"}</strong>
+                              </div>
+                            </>
+                          )}
                           <div className="cms-invoice-item-actions">
                             <button type="button" className="cms-button" disabled={iIdx === 0} onClick={() => moveItem(sIdx, iIdx, -1)} aria-label={t("Naikkan item", "Move item up")}>↑</button>
                             <button type="button" className="cms-button" disabled={iIdx === section.items.length - 1} onClick={() => moveItem(sIdx, iIdx, 1)} aria-label={t("Turunkan item", "Move item down")}>↓</button>
@@ -1150,6 +1249,17 @@ export function InvoiceForm({
             </label>}
 
             <div className="cms-invoice-totals">
+              {!isTerang && !preserveBilling && (
+                <label><input type="checkbox" checked={vatEnabled} onChange={(e) => setVatEnabled(e.target.checked)} /> VAT</label>
+              )}
+              {applyVat && (
+                <label className="cms-field">
+                  {t("Tarif VAT (%)", "VAT rate (%)")}
+                  <input required inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
+                  <output>{previewTotals ? formatRupiah(previewTotals.taxAmount) : "?"}</output>
+                  {!previewTotals && <span role="alert">{t("Periksa nilai dan tarif VAT (0 hingga kurang dari 100%, maks. dua desimal).", "Check amounts and VAT rate (0 to below 100%, up to two decimals).")}</span>}
+                </label>
+              )}
               <div className="cms-invoice-subtotal-row">
                 <span>{t("Subtotal", "Subtotal")}</span>
                 <strong>{previewTotals ? formatRupiah(previewTotals.subtotal) : "—"}</strong>
