@@ -1,5 +1,5 @@
 import { changeNumbering } from "@/lib/server/invoice-numbering";
-import { notFound, ok, parseJson, validate, withApi } from "@/lib/server/api";
+import { notFound, ok, parseJson, validate, validationError, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
 import { prisma } from "@/lib/server/db";
 import { issuerDto, issuerSettingsData, issuerSettingsUpdateSchema } from "@/lib/server/invoice-masters";
@@ -31,6 +31,11 @@ export const PUT = withApi<Context>(async (request, context) => {
       include: { bankAccounts: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
     });
     if (!existing) notFound("Penerbit tidak ditemukan.");
+    for (const mediaId of [body.logoMediaId, body.signatureMediaId]) {
+      if (mediaId && !await db.media.findFirst({ where: { id: mediaId, mimeType: { in: ["image/png", "image/jpeg"] } } })) {
+        validationError("media", "Pilih PNG atau JPEG. Choose PNG or JPEG.");
+      }
+    }
 
     if (body.bankAccount) {
       const primary = existing.bankAccounts.find((b) => !b.isArchived && b.isDefault)
@@ -62,7 +67,7 @@ export const PUT = withApi<Context>(async (request, context) => {
 
     return db.issuer.update({
       where: { id },
-      data: issuerSettingsData(body),
+      data: issuerSettingsData(body, existing),
       include: { bankAccounts: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
     });
   });

@@ -152,10 +152,15 @@ async function run() {
     const secondIssuer = await prisma.issuer.findFirstOrThrow({
       where: { name: { contains: "PARATAXIS", mode: "insensitive" } },
     });
-    const second = await createInvoice({ ...body("PDF year"), issuerId: secondIssuer.id }, admin.id, crypto.randomUUID());
+    const input = { ...body("PDF year"), issuerId: secondIssuer.id, discountAmount: 75 };
+    Object.assign(input.sections[0].items[0], { quantity: 2, freq: 3, freqUnit: "Day" });
+    const second = await createInvoice(input, admin.id, crypto.randomUUID());
     owned = second.id;
     const yearRecord = await getInvoiceRecord(second.id);
     assert.match(yearRecord.number!, /2026/);
+    assert.equal(Number(yearRecord.total), 200);
+    assert.equal(yearRecord.sections[0].items[0].freq, null);
+    assert.equal(yearRecord.sections[0].items[0].freqUnit, null);
     assert.ok(yearRecord.pdfKey);
     await readInvoicePdf(yearRecord.pdfKey);
     process.env.INVOICE_PDF_DIR = blocked;

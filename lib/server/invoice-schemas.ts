@@ -81,6 +81,7 @@ export const invoiceInputSchema = z.strictObject({
   projectName: z.string().trim().min(1, "Nama acara / proyek wajib diisi.").max(160, "Maksimal 160 karakter."),
   projectVenue: z.string().trim().max(160, "Maksimal 160 karakter.").nullish(),
   projectDate: optionalIsoDate,
+  // Retain the R03 request shape for receipt digests. The server applies template rules after issuer lookup.
   discountAmount: moneyInt.optional().default(0),
   logoWidth: logoWidthNumber.nullish(),
   logoHeight: logoHeightNumber.nullish(),

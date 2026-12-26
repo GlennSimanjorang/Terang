@@ -169,3 +169,13 @@ export function moneyToNumber(value: bigint): number {
   }
   return Number(value);
 }
+
+
+export function hasLegacyBilling(invoice: {
+  discountAmount: number | bigint;
+  taxAmount?: number | bigint;
+  sections: { items: { freq: unknown }[] }[];
+}) {
+  return Boolean(invoice.discountAmount || invoice.taxAmount ||
+    invoice.sections.some(section => section.items.some(item => item.freq != null && Number(item.freq) !== 1)));
+}

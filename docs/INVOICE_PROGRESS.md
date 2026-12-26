@@ -1,5 +1,19 @@
 # Invoice refinement progress
 
+## R04.1 - Approved and closed
+
+- Started clean on feature/invoice-refinement after R03 closeout d14f56f and implementation dbc232d. Development ledger read only, 13 completed migrations. No schema change, backfill or migration.
+- TERANG retains quantity x frequency x unit price, frequency units, specifications, terms and automatic signature. Notes are hidden, ignored on create and preserved on edit. PARATAXIS keeps section titles and optional notes. New billing uses quantity x unit price. Frequency and its unit persist as null, discount is zero and signature is omitted. Both retain customer, dates, event, payment and automatic numbering.
+- Settings retain business, contact, bank, prefix and next number, both logos and TERANG signature and signatory. Removed default terms, resize handles, tagline, document code and PARATAXIS signature configuration. Existing size defaults and template codes apply to new snapshots. No new artwork. Legacy invoice request keys remain parseable for submission digests. Server resolves template from issuer and ignores stale overrides.
+- Owner decision during R04.1: lock historical PARATAXIS billing with non-unit frequency or adjustments. Compare submitted section and item details on the server, reject changed lines and keep saved rows, amounts and adjustments on metadata edits. Existing snapshots and PDF reads retain legacy behavior. Only a successful deliberate edit replaces the authoritative PDF.
+- Changed CMS invoice-form.tsx, invoices.tsx and invoice-masters.tsx, admin issuers/[id]/route.ts, lib/server invoices.ts, invoice-schemas.ts, invoice-math.ts, invoice-masters.ts and invoice-pdf-storage.ts, scripts/invoice-storage.test.ts and this log.
+- PASS. Guarded loopback PostgreSQL test database, 13 migrations, fresh private temporary directories. Adapted storage harness in memory with sandbox account lookup stub and prior R03 restart evidence. TERANG 2 x 3 x 100 = 600 and hidden notes discarded. PARATAXIS 2 x 100 = 200 despite frequency 3 and discount 75. Both published and downloaded PDFs. Reused R03 numbering, receipt replay, stale revision, deletion and checksum coverage. Synthetic legacy 600 less 75 reconstructed at 525. Changed billing rejected with bytes intact. Metadata edit preserved complete rows and total at revision one. Initial fixture exposed unconditional section deletion, fixed and retested.
+- Settings schema and template mapping checks, 19 math/model tests, TypeScript and diff checks passed. Targeted ESLint flagged the existing synchronous number lookup reset in invoice-form.tsx (react-hooks/set-state-in-effect). Browser acceptance and actual media picking remain manual. No known backend blocker. Docker recreation, private mount permissions and production routing remain release gates.
+
+### Owner acceptance passed 23/23
+
+TERANG 6/6, PARATAXIS 7/7, Invoice Settings 8/8 and Historical Compatibility 2/2. The owner approved browser behavior and retained logo and signature media selection.
+
 **R03.3 officially approved and closed. Owner manual acceptance passed 21/21.**
 
 | Owner acceptance area | Passed |
@@ -110,7 +124,8 @@ The additive invoice_pdf_provenance migration adds Invoice.pdfReconstructed, def
 | R03.1 | Isolated checks and local migration verified | [DEC-01](INVOICE_REQUIREMENTS.md#dec-01--automatic-invoice-numbering) · see below |
 | R03.2 | Approved | Final manual approval received. |
 | R03.3 | Approved and closed | Owner manual acceptance passed 21/21 |
-| R04–R08 | Pending | Follow the roadmap in order. |
+| R04.1 | Approved and closed | Owner acceptance passed 23/23 |
+| R04.2 to R08 | Pending | Follow the roadmap in order. |
 
 ## R03.1 — Numbering and sequence integrity
 

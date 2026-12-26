@@ -91,12 +91,13 @@ export class InvoicePdfWrite {
         throw error;
       }
     }
+    const model = buildInvoicePdfModel(record);
     const [logo, signature, footer] = await Promise.all([
       asset(issuer.logoMediaId),
-      asset(issuer.signatureMediaId),
+      model.templateKey === "terang" || reconstructed ? asset(issuer.signatureMediaId) : undefined,
       asset(issuer.footerMediaId),
     ]);
-    const bytes = await renderInvoicePdf(buildInvoicePdfModel(record), { logo, signature, footer });
+    const bytes = await renderInvoicePdf(model, { logo, signature, footer });
     const key = randomUUID().replaceAll("-", "") + "-" + checksum(bytes);
     await lockFile(db, key);
     const target = await pdfPath(key, true);

@@ -10,8 +10,9 @@ import {
   isoToDate,
   lineAmount,
   moneyToNumber,
+  hasLegacyBilling,
 } from "@/lib/server/invoice-math";
-import { buildInvoicePdfModel, type InvoicePdfModel } from "@/lib/server/invoice-pdf-model";
+import { buildInvoicePdfModel, INVOICE_DEFAULT_LOGO_WIDTH, INVOICE_DEFAULT_LOGO_HEIGHT, INVOICE_DEFAULT_FOOTER_WIDTH, INVOICE_DEFAULT_FOOTER_HEIGHT, type InvoicePdfModel } from "@/lib/server/invoice-pdf-model";
 import type { InvoiceInput } from "@/lib/server/invoice-schemas";
 import {
   inferTemplateKey,
@@ -58,6 +59,7 @@ export type InvoiceSummaryDto = {
   projectVenue: string | null;
   projectDate: string | null;
   subtotal: number;
+  taxAmount: number;
   discountAmount: number;
   total: number;
   logoWidth: number | null;
@@ -137,6 +139,7 @@ export function invoiceSummaryDto(record: SummaryRecord): InvoiceSummaryDto {
     projectVenue: record.projectVenue,
     projectDate: record.projectDate ? dateToIso(record.projectDate) : null,
     subtotal: moneyToNumber(record.subtotal),
+    taxAmount: moneyToNumber(record.taxAmount),
     discountAmount: moneyToNumber(record.discountAmount),
     total: moneyToNumber(record.total),
     logoWidth: record.logoWidth,
@@ -251,7 +254,7 @@ function buildPreparedLinesAndTotals(
     title: section.title,
     items: section.items.map((item, itemIndex) => {
       const quantity = item.quantity ?? null;
-      const freq = item.freq ?? null;
+      const freq = templateKey === "terang" ? item.freq ?? null : null;
       let amount: number;
       try {
         amount = lineAmount(quantity, item.unitPrice, freq ?? 1);
@@ -268,14 +271,14 @@ function buildPreparedLinesAndTotals(
         quantity,
         unit: blankToNull(item.unit),
         freq,
-        freqUnit: blankToNull(item.freqUnit),
+        freqUnit: templateKey === "terang" ? blankToNull(item.freqUnit) : null,
         unitPrice: BigInt(item.unitPrice),
         amount: BigInt(amount),
       };
     }),
   }));
 
-  const discountAmount = templateKey === "terang" ? 0 : (input.discountAmount ?? 0);
+  const discountAmount = 0;
   let totals: { subtotal: number; total: number };
   try {
     // PPN is completely removed: always 0 tax for saved invoices.
@@ -304,7 +307,7 @@ function buildPreparedLinesAndTotals(
     dueDate: dueDate ? isoToDate(dueDate) : null,
     projectVenue: blankToNull(input.projectVenue),
     projectDate: input.projectDate ? isoToDate(input.projectDate) : null,
-    notes: blankToNull(input.notes),
+    notes: templateKey === "terang" ? null : blankToNull(input.notes),
     subtotal: BigInt(totals.subtotal),
     discountAmount: BigInt(discountAmount),
     taxAmount: BigInt(0),
@@ -329,20 +332,20 @@ function buildSnapshot(
       ownerName: issuer.ownerName,
       address: issuer.address,
       email: issuer.email,
-      tagline: issuer.tagline,
+      tagline: null,
       website: issuer.website,
       contactName: issuer.contactName,
       contactPhone: issuer.contactPhone,
       contactEmail: issuer.contactEmail,
-      signatoryName: issuer.signatoryName,
-      signatoryCity: issuer.signatoryCity,
-      docCode: issuer.docCode,
+      signatoryName: templateKey === "terang" ? issuer.signatoryName : null,
+      signatoryCity: templateKey === "terang" ? issuer.signatoryCity : null,
+      docCode: templateKey === "terang" ? "TRG" : "PRT",
       accentColor: templateKey === "terang" ? theme.accentColor : issuer.accentColor,
       paperColor: templateKey === "terang" ? theme.paperColor : issuer.paperColor,
-      logoWidth: sizes.logoWidth ?? issuer.logoWidth,
-      logoHeight: sizes.logoHeight ?? issuer.logoHeight,
-      footerWidth: sizes.footerWidth ?? issuer.footerWidth,
-      footerHeight: sizes.footerHeight ?? issuer.footerHeight,
+      logoWidth: sizes.logoWidth ?? INVOICE_DEFAULT_LOGO_WIDTH,
+      logoHeight: sizes.logoHeight ?? INVOICE_DEFAULT_LOGO_HEIGHT,
+      footerWidth: sizes.footerWidth ?? INVOICE_DEFAULT_FOOTER_WIDTH,
+      footerHeight: sizes.footerHeight ?? INVOICE_DEFAULT_FOOTER_HEIGHT,
     },
     billTo: {
       name: customer.name,
@@ -390,10 +393,10 @@ export async function createInvoice(input: InvoiceInput, userId: string, key: st
     const prepared = buildPreparedLinesAndTotals(input, templateKey);
     const number = await allocateInvoiceNumber(db, issuer, input.issueDate);
     const issuedSnapshot = buildSnapshot(issuer, bankAccount, input.customer, {
-      logoWidth: input.logoWidth ?? null,
-      logoHeight: input.logoHeight ?? null,
-      footerWidth: input.footerWidth ?? null,
-      footerHeight: input.footerHeight ?? null,
+      logoWidth: null,
+      logoHeight: null,
+      footerWidth: null,
+      footerHeight: null,
     });
 
     try {
@@ -420,10 +423,6 @@ export async function createInvoice(input: InvoiceInput, userId: string, key: st
           discountAmount: prepared.discountAmount,
           taxAmount: prepared.taxAmount,
           total: prepared.total,
-          logoWidth: input.logoWidth ?? null,
-          logoHeight: input.logoHeight ?? null,
-          footerWidth: input.footerWidth ?? null,
-          footerHeight: input.footerHeight ?? null,
           notes: prepared.notes,
           createdById: userId,
           sections: {
@@ -457,6 +456,7 @@ export async function updateInvoice(id: string, input: InvoiceInput, revision: n
       include: {
         issuer: { include: { bankAccounts: true } },
         bankAccount: true,
+        sections: invoiceInclude.sections,
       },
     });
     if (!existing) notFound("Invoice tidak ditemukan.");
@@ -467,16 +467,30 @@ export async function updateInvoice(id: string, input: InvoiceInput, revision: n
     const templateKey = inferTemplateKey(existing.issuer);
     const prepared = buildPreparedLinesAndTotals(input, templateKey);
 
-    // Edit preserves existing issuer & payment snapshot from when the invoice was created,
-    // and never changes the invoice number.
+    // Keep historical rows and adjustments together on metadata-only edits.
+
+    const preserveBilling = templateKey === "parataxis" && hasLegacyBilling(existing);
+    if (preserveBilling) {
+      const unchanged = existing.sections.length === input.sections.length && existing.sections.every((section, index) => {
+        const next = input.sections[index];
+        return next.title === section.title && next.items.length === section.items.length &&
+          section.items.every((item, position) => {
+            const line = next.items[position];
+            return line.description === item.description && (line.unit || null) === item.unit &&
+              (line.quantity ?? null) === (item.quantity === null ? null : Number(item.quantity)) &&
+              BigInt(line.unitPrice) === item.unitPrice;
+          });
+      });
+      if (!unchanged) validationError("sections", "Rincian tagihan lama tidak dapat diubah. Legacy billing lines cannot be changed.");
+    }
     const existingSnap = existing.issuedSnapshot && typeof existing.issuedSnapshot === "object"
       ? (existing.issuedSnapshot as Record<string, unknown>)
       : null;
     const baseSnapshot = existingSnap ?? buildSnapshot(existing.issuer, existing.bankAccount, input.customer, {
-      logoWidth: input.logoWidth ?? existing.logoWidth,
-      logoHeight: input.logoHeight ?? existing.logoHeight,
-      footerWidth: input.footerWidth ?? existing.footerWidth,
-      footerHeight: input.footerHeight ?? existing.footerHeight,
+      logoWidth: existing.logoWidth,
+      logoHeight: existing.logoHeight,
+      footerWidth: existing.footerWidth,
+      footerHeight: existing.footerHeight,
     });
     const nextSnapshot = {
       ...baseSnapshot,
@@ -494,8 +508,9 @@ export async function updateInvoice(id: string, input: InvoiceInput, revision: n
       data: { revision: { increment: 1 } },
     });
     if (!claim.count) throw new ApiError(409, "STALE_INVOICE", "Invoice sudah berubah. Invoice has changed.");
-
-    await db.invoiceSection.deleteMany({ where: { invoiceId: id } });
+    if (!preserveBilling) {
+      await db.invoiceSection.deleteMany({ where: { invoiceId: id } });
+    }
     await db.invoiceSpecItem.deleteMany({ where: { invoiceId: id } });
 
     const updated = await db.invoice.update({
@@ -510,17 +525,15 @@ export async function updateInvoice(id: string, input: InvoiceInput, revision: n
         projectName: input.projectName,
         projectVenue: prepared.projectVenue,
         projectDate: prepared.projectDate,
-        subtotal: prepared.subtotal,
-        discountAmount: prepared.discountAmount,
-        taxAmount: prepared.taxAmount,
-        total: prepared.total,
-        logoWidth: input.logoWidth ?? null,
-        logoHeight: input.logoHeight ?? null,
-        footerWidth: input.footerWidth ?? null,
-        footerHeight: input.footerHeight ?? null,
-        notes: prepared.notes,
+        ...(!preserveBilling && {
+          subtotal: prepared.subtotal,
+          discountAmount: prepared.discountAmount,
+          taxAmount: prepared.taxAmount,
+          total: prepared.total,
+        }),
+        notes: templateKey === "terang" ? existing.notes : prepared.notes,
         issuedSnapshot: nextSnapshot as Prisma.InputJsonValue,
-        sections: {
+        sections: preserveBilling ? undefined : {
           create: prepared.sections.map((section) => ({
             order: section.order,
             title: section.title,

@@ -1,3 +1,4 @@
+import { validationError } from "./api";
 import type { BankAccount, Customer, Issuer } from "@prisma/client";
 import { z } from "zod";
 import { inferTemplateKey, templateNumberStyle, type InvoiceTemplateKey } from "@/lib/server/invoice-templates";
@@ -23,13 +24,14 @@ export const sequenceUpdateSchema = z.strictObject({
 });
 
 // Only user-editable invoice settings per refinement v2 §3.8.
-// Design, layout, logo, colors, signature image, terms text, and issuer count are fixed.
+// Template settings exclude design overrides. Only TERANG accepts signature changes.
 export const issuerSettingsUpdateSchema = z.strictObject({
   name: z.string().trim().min(1, "Nama usaha wajib diisi.").max(120, "Maksimal 120 karakter.").optional(),
   ownerName: z.string().trim().max(120, "Maksimal 120 karakter.").nullish(),
   address: z.string().trim().max(500, "Maksimal 500 karakter.").nullish(),
   email: optionalEmail,
-  tagline: z.string().trim().max(160, "Maksimal 160 karakter.").nullish(),
+  logoMediaId: z.string().min(1).nullish(),
+  signatureMediaId: z.string().min(1).nullish(),
   website: z.string().trim().max(120, "Maksimal 120 karakter.").nullish(),
   contactName: z.string().trim().max(120, "Maksimal 120 karakter.").nullish(),
   contactPhone: z.string().trim().max(40, "Maksimal 40 karakter.").nullish(),
@@ -37,7 +39,6 @@ export const issuerSettingsUpdateSchema = z.strictObject({
   signatoryName: z.string().trim().max(120, "Maksimal 120 karakter.").nullish(),
   signatoryCity: z.string().trim().max(80, "Maksimal 80 karakter.").nullish(),
   numbering: sequenceUpdateSchema.optional(),
-  defaultTermsDays: z.number().int("Gunakan bilangan bulat.").min(0, "Minimal 0.").max(365, "Maksimal 365.").optional(),
   bankAccount: issuerSettingsBankSchema.optional(),
 });
 
@@ -45,20 +46,26 @@ type IssuerSettingsWrite = z.infer<typeof issuerSettingsUpdateSchema>;
 
 const blankToNull = (value: string | null | undefined) => (value === undefined ? undefined : value === "" ? null : value);
 
-export function issuerSettingsData(body: IssuerSettingsWrite) {
+export function issuerSettingsData(body: IssuerSettingsWrite, issuer: Issuer) {
+  const isTerang = inferTemplateKey(issuer) === "terang";
+  if (!isTerang && (body.signatureMediaId || body.signatoryName || body.signatoryCity)) {
+    validationError("signatureMediaId", "Tanda tangan hanya untuk TERANG. Signatures are only available for TERANG.");
+  }
   return {
     name: body.name,
     ownerName: blankToNull(body.ownerName),
     address: blankToNull(body.address),
     email: blankToNull(body.email),
-    tagline: blankToNull(body.tagline),
+    logoMediaId: body.logoMediaId,
     website: blankToNull(body.website),
     contactName: blankToNull(body.contactName),
     contactPhone: blankToNull(body.contactPhone),
     contactEmail: blankToNull(body.contactEmail),
-    signatoryName: blankToNull(body.signatoryName),
-    signatoryCity: blankToNull(body.signatoryCity),
-    defaultTermsDays: body.defaultTermsDays,
+    ...(isTerang && {
+      signatureMediaId: body.signatureMediaId,
+      signatoryName: blankToNull(body.signatoryName),
+      signatoryCity: blankToNull(body.signatoryCity),
+    }),
   };
 }
 

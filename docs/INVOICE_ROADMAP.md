@@ -21,7 +21,7 @@
 
 | Subphase | Acceptance criteria |
 |---|---|
-| R04.1 Fields and Settings | Compare both forms and Settings with DEC-06. Confirm legacy values survive compatible reads and edits. |
+| R04.1 Fields and Settings (approved and closed) | Owner passed 23/23 including browser, media selection and DEC-06 historical financial immutability. |
 | R04.2 Three pricing modes | Verify TERANG factors and all PARATAXIS modes, package default, switch confirmation and cancellation. Reopen each invoice and reconcile prices and totals. |
 | R04.3 VAT gross-up | Reproduce DEC-05 reference totals in every mode. Check edited rates, rounding, disabled rows and invalid inputs. |
 | R04.4 Event date and range | Match all four DEC-07 examples, reject reversed ranges and reopen legacy dates correctly. |
@@ -39,6 +39,8 @@
 | R05.6 Original versus generated PDF comparison | Compare matched cases page by page at equal scale for both templates. Record discrepancies and resolve visual blockers. |
 
 ## R06 — CMS form and UX refinement
+
+Backlog for R06.2: resolve the existing react-hooks/set-state-in-effect finding at the synchronous numbering lookup reset in components/cms/invoice-form.tsx. Verify that changing issuer or issue date never displays a stale number or consumes a sequence.
 
 | Subphase | Acceptance criteria |
 |---|---|

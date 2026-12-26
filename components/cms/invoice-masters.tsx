@@ -1,4 +1,5 @@
 "use client";
+import { MediaPicker } from "./media";
 
 import Link from "next/link";
 import { formatInvoiceNumber } from "@/lib/server/invoice-math";
@@ -102,8 +103,8 @@ export function InvoiceSettingsPage() {
 
       <div className="cms-invoice-settings-note">
         {t(
-          "Hanya tersedia dua template tetap: TERANG dan PARATAXIS. Desain, layout, logo, warna, gambar tanda tangan, teks syarat & ketentuan, dan jumlah penerbit bersifat tetap. Perubahan hanya berlaku untuk invoice baru.",
-          "Two fixed templates are available: TERANG and PARATAXIS. Design, layout, logo, colors, signature image, terms text, and issuer count are fixed. Changes only apply to new invoices.",
+          "Logo dapat dipilih untuk kedua template. Tanda tangan hanya tersedia untuk TERANG.",
+          "Choose a logo for either template and a signature for TERANG.",
         )}
       </div>
 
@@ -145,7 +146,9 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
   const [contactName, setContactName] = useState(issuer.contactName ?? "");
   const [contactPhone, setContactPhone] = useState(issuer.contactPhone ?? "");
   const [contactEmail, setContactEmail] = useState(issuer.contactEmail ?? "");
-  const [tagline, setTagline] = useState(issuer.tagline ?? "");
+  const [logo, setLogo] = useState(issuer.logoMediaId);
+  const [signature, setSignature] = useState(issuer.signatureMediaId);
+  const [picker, setPicker] = useState<"logo" | "signature" | null>(null);
   const [website, setWebsite] = useState(issuer.website ?? "");
   const [signatoryName, setSignatoryName] = useState(issuer.signatoryName ?? "");
   const [signatoryCity, setSignatoryCity] = useState(issuer.signatoryCity ?? "");
@@ -153,7 +156,6 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
   const [accountNumber, setAccountNumber] = useState(issuer.bankAccount?.accountNumber ?? "");
   const [accountName, setAccountName] = useState(issuer.bankAccount?.accountName ?? "");
   const [numberPrefix, setNumberPrefix] = useState(issuer.numberPrefix);
-  const [defaultTermsDays, setDefaultTermsDays] = useState(String(issuer.defaultTermsDays));
   const [nextNumber, setNextNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -193,13 +195,12 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
         ownerName: ownerName.trim() || null,
         address: address.trim() || null,
         email: email.trim() || null,
-        tagline: tagline.trim() || null,
+        logoMediaId: logo,
         website: website.trim() || null,
         contactName: contactName.trim() || null,
         contactPhone: contactPhone.trim() || null,
         contactEmail: contactEmail.trim() || null,
-        signatoryName: signatoryName.trim() || null,
-        signatoryCity: signatoryCity.trim() || null,
+        ...(isTerang && { signatureMediaId: signature, signatoryName: signatoryName.trim() || null, signatoryCity: signatoryCity.trim() || null }),
         ...(baseline && numberingChanged
           ? { numbering: {
               year: baseline.year,
@@ -209,7 +210,6 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
               nextNumber: Number(nextNumber),
             } }
           : {}),
-        defaultTermsDays: Number(defaultTermsDays),
         ...(hasBank
           ? {
               bankAccount: {
@@ -281,10 +281,6 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
         {!isTerang && (
           <div className="cms-dialog-grid-2">
             <label className="cms-field">
-              <span>{t("Tagline", "Tagline")}</span>
-              <input maxLength={160} value={tagline} onChange={(e) => setTagline(e.target.value)} />
-            </label>
-            <label className="cms-field">
               <span>{t("Website", "Website")}</span>
               <input maxLength={120} value={website} onChange={(e) => setWebsite(e.target.value)} />
             </label>
@@ -324,8 +320,21 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
         </div>
       </fieldset>
 
-      <fieldset className="cms-invoice-fieldset">
+      <button type="button" onClick={() => setPicker("logo")}>{logo ? t("Ganti logo", "Change logo") : t("Pilih logo", "Choose logo")}</button>
+      {picker && (
+        <MediaPicker
+          folder=""
+          title={picker === "logo" ? "Logo" : t("Tanda tangan", "Signature")}
+          close={() => setPicker(null)}
+          onSelect={media => {
+            if (picker === "logo") setLogo(media.id);
+            else setSignature(media.id);
+          }}
+        />
+      )}
+      {isTerang && <fieldset className="cms-invoice-fieldset">
         <legend>{t("Tanda Tangan", "Signature")}</legend>
+        <button type="button" onClick={() => setPicker("signature")}>{signature ? t("Ganti tanda tangan", "Change signature") : t("Pilih tanda tangan", "Choose signature")}</button>
         <div className="cms-dialog-grid-2">
           <label className="cms-field">
             <span>{t("Nama Penanda Tangan", "Signatory Name")}</span>
@@ -336,7 +345,7 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
             <input maxLength={80} value={signatoryCity} onChange={(e) => setSignatoryCity(e.target.value)} placeholder="Tangerang" />
           </label>
         </div>
-      </fieldset>
+      </fieldset>}
 
       <fieldset className="cms-invoice-fieldset">
         <legend>{t("Penomoran", "Numbering")}</legend>
@@ -348,10 +357,6 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
           <label className="cms-field">
             <span>{t("Nomor Berikutnya", "Next Number")}</span>
             <input disabled={!baseline} type="number" min={1} max={999999999} required value={nextNumber} onChange={(e) => setNextNumber(e.target.value)} />
-          </label>
-          <label className="cms-field">
-            <span>{t("Termin Default (Hari)", "Default Terms (Days)")}</span>
-            <input type="number" min={0} max={365} required value={defaultTermsDays} onChange={(e) => setDefaultTermsDays(e.target.value)} />
           </label>
         </div>
         <small className="cms-field-hint">

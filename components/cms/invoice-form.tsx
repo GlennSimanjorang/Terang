@@ -5,7 +5,7 @@ import { api, CmsError, Feedback, PendingButton, useConfirm, useLanguage, useToa
 import type { IssuerDto } from "./invoice-masters";
 import { InvoicePreview } from "./invoice-preview";
 import { formatRupiah } from "@/lib/server/invoice-format";
-import { invoiceTotals, isValidFreq, isValidQuantity, lineAmount, todayIso } from "@/lib/server/invoice-math";
+import { hasLegacyBilling, invoiceTotals, isValidFreq, isValidQuantity, lineAmount, todayIso } from "@/lib/server/invoice-math";
 import {
   buildInvoicePdfModel,
   INVOICE_DEFAULT_ACCENT,
@@ -31,6 +31,7 @@ export type InvoiceSummaryDto = {
   projectDate: string | null;
   subtotal: number;
   discountAmount: number;
+  taxAmount: number;
   total: number;
   logoWidth: number | null;
   logoHeight: number | null;
@@ -238,11 +239,6 @@ export function InvoiceForm({
   const [projectName, setProjectName] = useState(invoice?.projectName ?? "");
   const [projectVenue, setProjectVenue] = useState(invoice?.projectVenue ?? "");
   const [projectDate, setProjectDate] = useState(invoice?.projectDate ?? "");
-  const [discountAmount, setDiscountAmount] = useState(String(invoice?.discountAmount ?? 0));
-  const [logoWidth, setLogoWidth] = useState<number | null>(invoice?.logoWidth ?? null);
-  const [logoHeight, setLogoHeight] = useState<number | null>(invoice?.logoHeight ?? null);
-  const [footerWidth, setFooterWidth] = useState<number | null>(invoice?.footerWidth ?? null);
-  const [footerHeight, setFooterHeight] = useState<number | null>(invoice?.footerHeight ?? null);
   const [notes, setNotes] = useState(invoice?.notes ?? "");
 
   const [sections, setSections] = useState<SectionDraft[]>(() =>
@@ -289,11 +285,6 @@ export function InvoiceForm({
     projectName,
     projectVenue,
     projectDate,
-    discountAmount,
-    logoWidth,
-    logoHeight,
-    footerWidth,
-    footerHeight,
     notes,
     sections,
     specs,
@@ -348,6 +339,7 @@ export function InvoiceForm({
 
   const isTerang = templateKey === "terang";
 
+  const preserveBilling = !isTerang && invoice && hasLegacyBilling(invoice);
   function handleSelectTemplate(nextIssuer: IssuerDto) {
     if (invoice) return; // Template locked on edit
     setCreateTemplate(nextIssuer.templateKey);
@@ -357,17 +349,17 @@ export function InvoiceForm({
     setIssueDate(nextDate);
   }
 
-  // Live calculations: Total item = Qty x Freq x Unit Price (NO PPN).
+  // Use the same template rules as the save handler.
   const rowAmounts: number[][] = [];
   const allAmounts: number[] = [];
   for (const section of sections) {
     const secAmounts: number[] = [];
     for (const item of section.items) {
       const qty = item.quantity.trim() === "" ? null : Number(item.quantity);
-      const freq = item.freq.trim() === "" ? null : Number(item.freq);
+      const freq = !isTerang || item.freq.trim() === "" ? null : Number(item.freq);
       const price = Number(item.unitPrice || "0");
       try {
-        const amt = lineAmount(qty, price, freq ?? 1);
+        const amt = preserveBilling ? invoice.sections[rowAmounts.length]?.items[secAmounts.length]?.amount ?? Number.NaN : lineAmount(qty, price, freq ?? 1);
         secAmounts.push(amt);
         allAmounts.push(amt);
       } catch {
@@ -378,11 +370,10 @@ export function InvoiceForm({
   }
 
   const amountsValid = allAmounts.length > 0 && !rowAmounts.flat().some(Number.isNaN);
-  const effectiveDiscount = isTerang ? 0 : safeInt(discountAmount, 0);
   let previewTotals: { subtotal: number; total: number } | null = null;
   if (amountsValid) {
     try {
-      previewTotals = invoiceTotals(allAmounts, effectiveDiscount, 0);
+      previewTotals = preserveBilling ? invoice : invoiceTotals(allAmounts, 0, 0);
     } catch {
       previewTotals = null;
     }
@@ -404,14 +395,14 @@ export function InvoiceForm({
     projectVenue: projectVenue.trim() || null,
     projectDate: safeProjDate,
     subtotal: previewTotals?.subtotal ?? 0,
-    discountAmount: effectiveDiscount,
-    taxAmount: 0,
+    discountAmount: preserveBilling ? invoice.discountAmount : 0,
+    taxAmount: preserveBilling ? invoice.taxAmount : 0,
     total: previewTotals?.total ?? 0,
-    logoWidth,
-    logoHeight,
-    footerWidth,
-    footerHeight,
-    notes: notes.trim() || null,
+    logoWidth: invoice?.logoWidth ?? null,
+    logoHeight: invoice?.logoHeight ?? null,
+    footerWidth: invoice?.footerWidth ?? null,
+    footerHeight: invoice?.footerHeight ?? null,
+    notes: (!isTerang && notes.trim()) || null,
     issuedSnapshot: invoice?.preview
       ? {
           issuer: {
@@ -449,20 +440,20 @@ export function InvoiceForm({
       ownerName: selectedIssuer?.ownerName ?? null,
       address: selectedIssuer?.address ?? null,
       email: selectedIssuer?.email ?? null,
-      tagline: selectedIssuer?.tagline ?? null,
+      tagline: null,
       website: selectedIssuer?.website ?? null,
       contactName: selectedIssuer?.contactName ?? null,
       contactPhone: selectedIssuer?.contactPhone ?? null,
       contactEmail: selectedIssuer?.contactEmail ?? null,
-      signatoryName: selectedIssuer?.signatoryName ?? null,
-      signatoryCity: selectedIssuer?.signatoryCity ?? null,
-      docCode: selectedIssuer?.docCode ?? (isTerang ? "TRG" : "PRT"),
+      signatoryName: isTerang ? selectedIssuer?.signatoryName ?? null : null,
+      signatoryCity: isTerang ? selectedIssuer?.signatoryCity ?? null : null,
+      docCode: isTerang ? "TRG" : "PRT",
       accentColor: selectedIssuer?.accentColor ?? INVOICE_DEFAULT_ACCENT,
       paperColor: selectedIssuer?.paperColor ?? INVOICE_DEFAULT_PAPER,
-      logoWidth: selectedIssuer?.logoWidth ?? INVOICE_DEFAULT_LOGO_WIDTH,
-      logoHeight: selectedIssuer?.logoHeight ?? INVOICE_DEFAULT_LOGO_HEIGHT,
-      footerWidth: selectedIssuer?.footerWidth ?? INVOICE_DEFAULT_FOOTER_WIDTH,
-      footerHeight: selectedIssuer?.footerHeight ?? INVOICE_DEFAULT_FOOTER_HEIGHT,
+      logoWidth: INVOICE_DEFAULT_LOGO_WIDTH,
+      logoHeight: INVOICE_DEFAULT_LOGO_HEIGHT,
+      footerWidth: INVOICE_DEFAULT_FOOTER_WIDTH,
+      footerHeight: INVOICE_DEFAULT_FOOTER_HEIGHT,
     },
     bankAccount: {
       bankName: selectedIssuer?.bankAccount?.bankName ?? t("Atur di Pengaturan", "Configure in Settings"),
@@ -473,7 +464,7 @@ export function InvoiceForm({
       title: sec.title.trim() || t("BAGIAN", "SECTION"),
       items: sec.items.map((item, iIdx) => {
         const qty = item.quantity.trim() === "" ? null : Number(item.quantity);
-        const freq = item.freq.trim() === "" ? null : Number(item.freq);
+        const freq = (!isTerang && !preserveBilling) || item.freq.trim() === "" ? null : Number(item.freq);
         const validQty = qty !== null && isValidQuantity(qty) ? qty : null;
         const validFreq = freq !== null && isValidFreq(freq) ? freq : null;
         const unitPrice = safeInt(item.unitPrice || "0", 0);
@@ -483,7 +474,7 @@ export function InvoiceForm({
           quantity: validQty,
           unit: item.unit.trim() || null,
           freq: validFreq,
-          freqUnit: item.freqUnit.trim() || null,
+          freqUnit: ((isTerang || preserveBilling) && item.freqUnit.trim()) || null,
           unitPrice,
           amount: Number.isSafeInteger(rawAmt) && rawAmt >= 0 ? rawAmt : 0,
         };
@@ -665,20 +656,15 @@ export function InvoiceForm({
         projectName: projectName.trim(),
         projectVenue: projectVenue.trim() || null,
         projectDate: projectDate.trim() || null,
-        discountAmount: effectiveDiscount,
-        logoWidth,
-        logoHeight,
-        footerWidth,
-        footerHeight,
-        notes: notes.trim() || null,
+        notes: (!isTerang && notes.trim()) || null,
         sections: sections.map((sec) => ({
           title: sec.title.trim() || "EQUIPMENT",
           items: sec.items.map((item) => ({
             description: item.description.trim(),
             quantity: item.quantity.trim() === "" ? null : Number(item.quantity),
             unit: item.unit.trim() || null,
-            freq: item.freq.trim() === "" ? null : Number(item.freq),
-            freqUnit: item.freqUnit.trim() || null,
+            freq: !isTerang || item.freq.trim() === "" ? null : Number(item.freq),
+            freqUnit: (isTerang && item.freqUnit.trim()) || null,
             unitPrice: Number(item.unitPrice || "0"),
           })),
         })),
@@ -922,7 +908,8 @@ export function InvoiceForm({
           )}
 
           {/* Billing Line Items */}
-          <fieldset className="cms-invoice-fieldset">
+          {preserveBilling && <p role="status">{t("Rincian dan total tagihan lama dikunci.", "Historical billing lines and totals are locked.")}</p>}
+          <fieldset disabled={!!preserveBilling} className="cms-invoice-fieldset">
             <div className="cms-invoice-section-head-bar">
               <legend>{t("Item Tagihan", "Line Items")}</legend>
               <button
@@ -995,6 +982,7 @@ export function InvoiceForm({
                               placeholder="Set / Unit"
                             />
                           </label>
+                          {isTerang && <>
                           <label className="cms-invoice-item-field">
                             <span className="cms-invoice-item-label">{t("Freq", "Freq")}</span>
                             <input
@@ -1017,6 +1005,7 @@ export function InvoiceForm({
                               placeholder="Day"
                             />
                           </label>
+                          </>}
                           <label className="cms-invoice-item-field cms-invoice-item-price">
                             <span className="cms-invoice-item-label">{t("Unit Price (Rp)", "Unit Price (Rp)")}</span>
                             <RupiahInput
@@ -1027,7 +1016,7 @@ export function InvoiceForm({
                             />
                           </label>
                           <div className="cms-invoice-item-amount">
-                            <span className="cms-invoice-item-label">{t("Total (Qty × Freq × Harga)", "Total (Qty × Freq × Price)")}</span>
+                            <span className="cms-invoice-item-label">{preserveBilling ? "Total" : isTerang ? t("Total (Qty ? Freq ? Harga)", "Total (Qty ? Freq ? Price)") : t("Total (Qty ? Harga)", "Total (Qty ? Price)")}</span>
                             <strong>{Number.isFinite(rowAmt) ? formatRupiah(rowAmt) : "—"}</strong>
                           </div>
                           <div className="cms-invoice-item-actions">
@@ -1155,24 +1144,18 @@ export function InvoiceForm({
 
           {/* Totals (NO PPN) */}
           <div className="cms-invoice-totals-layout">
-            <label className="cms-field">
+            {!isTerang && <label className="cms-field">
               <span>{t("Catatan", "Notes")}</span>
               <textarea rows={2} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("Catatan tambahan (opsional)…", "Additional notes (optional)…")} />
-            </label>
+            </label>}
 
             <div className="cms-invoice-totals">
               <div className="cms-invoice-subtotal-row">
                 <span>{t("Subtotal", "Subtotal")}</span>
                 <strong>{previewTotals ? formatRupiah(previewTotals.subtotal) : "—"}</strong>
               </div>
-              {!isTerang && (
-                <label className="cms-field">
-                  <span>{t("Diskon (Rp)", "Discount (Rp)")}</span>
-                  <RupiahInput id={`${formId}-discountAmount`} value={discountAmount} onChange={setDiscountAmount} />
-                </label>
-              )}
               <div className="cms-invoice-total">
-                <strong>{t("Total (tanpa PPN)", "Total (no tax)")}</strong>
+                <strong>{preserveBilling ? "Total" : t("Total (tanpa PPN)", "Total (no tax)")}</strong>
                 <strong>{previewTotals ? formatRupiah(previewTotals.total) : "—"}</strong>
               </div>
             </div>
@@ -1193,11 +1176,9 @@ export function InvoiceForm({
             model={previewModel}
             media={{
               logoMediaId: selectedIssuer?.logoMediaId ?? invoice?.issuer.logoMediaId,
-              signatureMediaId: selectedIssuer?.signatureMediaId ?? invoice?.issuer.signatureMediaId,
+              signatureMediaId: isTerang ? selectedIssuer?.signatureMediaId ?? invoice?.issuer.signatureMediaId : null,
               footerMediaId: selectedIssuer?.footerMediaId ?? invoice?.issuer.footerMediaId,
             }}
-            onLogoResize={!isTerang ? (w, h) => { setLogoWidth(w); setLogoHeight(h); } : undefined}
-            onFooterResize={!isTerang ? (w, h) => { setFooterWidth(w); setFooterHeight(h); } : undefined}
           />
         </div>
       </div>

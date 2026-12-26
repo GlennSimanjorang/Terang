@@ -524,7 +524,7 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
             model={invoice.preview}
             media={{
               logoMediaId: invoice.issuer.logoMediaId,
-              signatureMediaId: invoice.issuer.signatureMediaId,
+              signatureMediaId: invoice.templateKey === "terang" || invoice.pdfSource !== "original" ? invoice.issuer.signatureMediaId : null,
               footerMediaId: invoice.issuer.footerMediaId,
             }}
             onHidePreview={() => setPreviewOverride(false)}

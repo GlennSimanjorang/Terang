@@ -53,6 +53,8 @@ Round consistently to whole IDR. The displayed subtotal plus VAT must equal the 
 
 Preserve legacy compatibility. Hiding a control gives no authority to drop columns or silently reinterpret historical data.
 
+**Historical financial immutability (R04.1, owner approved).** For historical PARATAXIS invoices with non-unit frequency, discount or tax, allow metadata edits only. Lock billing sections and lines in the form and reject changes on the server. Preserve original rows, frequency and units, line amounts, subtotal, adjustments and total. Use saved amounts for viewing, download and explicit reconstruction.
+
 ## DEC-07 — Event date and range
 
 Both templates offer Single Date and Date Range via date pickers. Validate end ≥ start. Preserve existing single-date invoices. Format automatically according to each original, including these cases:
