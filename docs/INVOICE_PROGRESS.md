@@ -11,6 +11,14 @@
 | Legacy PDF Generation | 5/5 |
 | **Total** | **21/21** |
 
+## R03.4 — Local backend acceptance passed
+
+- Clean feature/invoice-refinement at dbc232d includes R03.2 and R03.3. Local terang_dev public ledger showed 13 completed migrations. Generated Prisma schema matched source ignoring whitespace. Development had four PDF references since the earlier zero-key snapshot. Read only.
+- Reused R03.1 isolated allocation, independent previews, immutable numbers and retirement checks, R03.2 concurrency and browser evidence for nested rollback, durable receipts and deleted replay, R03.3A/B for reconstruction without revision changes, replacement and provenance reset, CMS dispatch, admin downloads, 401/403, public 404, checksum errors and visible feedback. Owner 21/21 and matched restore evidence retained.
+- PASS. Verified loopback terang_invoice_r031_test public with 13 migrations and fresh temporary private storage before fixtures. In-memory storage test variant checked extracted PDF text against project, displayed number and total for Inv49 (Inv[49], 100), INV/2026/0006 (100) and winning Inv49 revision one (left, 101). Replay preserved ID, key, bytes, single file and counter. Failed publication rolled back receipt and allocation. One edit won, stale retries preserved replacement bytes. Deletion cleanup and unavailable storage behavior passed.
+- No product failures or local blockers. Sandbox account lookup required a test loader stub. Initial stdin restart and PDF pipe attempts failed. Used file extraction and prior restart evidence. Isolated counters, receipts and retirements persist. Diff check passed.
+- Drain writers and back up database and private volume together. Apply numbering, submission, PDF key and provenance migrations in order, generate matching Prisma Client and switch handlers and clients together. Pause writes through rollback, preserve additive data and volume and reconcile orphan files before resuming. Lost files require matched recovery. Container recreation, production volume permissions and host privacy remain unverified release gates.
+
 ### R06 History and Detail observations
 
 Three non-blocking visual observations remain in the existing R06 scope. Download error feedback increases history row height. Action buttons wrap and become misaligned. PARATAXIS invoice numbers wrap across multiple lines.
@@ -102,7 +110,7 @@ The additive invoice_pdf_provenance migration adds Invoice.pdfReconstructed, def
 | R03.1 | Isolated checks and local migration verified | [DEC-01](INVOICE_REQUIREMENTS.md#dec-01--automatic-invoice-numbering) · see below |
 | R03.2 | Approved | Final manual approval received. |
 | R03.3 | Approved and closed | Owner manual acceptance passed 21/21 |
-| R03.4–R08 | Pending | Follow the roadmap in order. |
+| R04–R08 | Pending | Follow the roadmap in order. |
 
 ## R03.1 — Numbering and sequence integrity
 

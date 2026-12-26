@@ -8,7 +8,7 @@
 | R01 Original Invoice Comparison | Completed |
 | R02 Requirement & Decision Lock | Completed |
 
-## R03 — Backend stabilization
+## R03 — Backend stabilization (completed locally)
 
 | Subphase | Acceptance criteria |
 |---|---|
