@@ -27,6 +27,7 @@ services:
       REVALIDATE_SECRET: ${REVALIDATE_SECRET:-}
       SITE_URL: ${SITE_URL:-http://localhost:3000}
       MEDIA_DIR: /app/uploads
+      INVOICE_PDF_DIR: /app/private-invoices
       MEDIA_BASE_URL: ${MEDIA_BASE_URL:-}
       MEDIA_MAX_BYTES: ${MEDIA_MAX_BYTES:-10485760}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
@@ -36,6 +37,7 @@ services:
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
     volumes:
       - media-uploads:/app/uploads
+      - invoice-pdfs:/app/private-invoices
     depends_on:
       db:
         condition: service_healthy
@@ -43,3 +45,4 @@ services:
 volumes:
   postgres-data:
   media-uploads:
+  invoice-pdfs:

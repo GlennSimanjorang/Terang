@@ -1,44 +1,31 @@
 import { NextResponse } from "next/server";
-import { withApi } from "@/lib/server/api";
+import { ok, parseJson, validate, withApi } from "@/lib/server/api";
+import { z } from "zod";
 import { requireRole } from "@/lib/server/auth";
-import { prisma } from "@/lib/server/db";
-import { renderInvoicePdf } from "@/lib/server/invoice-pdf";
-import { buildInvoicePdfModel } from "@/lib/server/invoice-pdf-model";
-import { getInvoiceRecord } from "@/lib/server/invoices";
-import { readUpload } from "@/lib/server/media-storage";
+import { readInvoicePdf } from "@/lib/server/invoice-pdf-storage";
+import { generateLegacyPdf, getInvoiceRecord } from "@/lib/server/invoices";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
 
-async function loadMediaBuffer(mediaId: string | null): Promise<Buffer | undefined> {
-  if (!mediaId) return undefined;
-  const media = await prisma.media.findUnique({ where: { id: mediaId }, select: { url: true } });
-  if (!media) return undefined;
-  try {
-    return await readUpload(media.url);
-  } catch (error) {
-    console.warn("[invoice-pdf] Failed to read media upload", media.url, error instanceof Error ? error.message : "");
-    return undefined;
-  }
-}
+const confirmation = z.strictObject({ confirmed: z.literal(true), revision: z.number().int().nonnegative() });
+
+export const POST = withApi<Context>(async (request, { params }) => {
+  await requireRole(request, ["admin"]);
+  const { id } = await params;
+  const { revision } = validate(confirmation, await parseJson(request));
+  return ok(await generateLegacyPdf(id, revision));
+});
 
 export const GET = withApi<Context>(async (request, { params }) => {
   await requireRole(request, ["admin"]);
   const { id } = await params;
   const record = await getInvoiceRecord(id);
-  const model = buildInvoicePdfModel(record);
-
-  const [logo, signature, footer] = await Promise.all([
-    loadMediaBuffer(record.issuer.logoMediaId),
-    loadMediaBuffer(record.issuer.signatureMediaId),
-    loadMediaBuffer(record.issuer.footerMediaId),
-  ]);
-
-  const pdf = await renderInvoicePdf(model, { logo, signature, footer });
+  const pdf = await readInvoicePdf(record.pdfKey);
   const filename = record.number
-    ? `${record.number.replaceAll("/", "-")}.pdf`
+    ? `${record.number.replace(/[^a-zA-Z0-9._ -]/g, "-")}.pdf`
     : `draft-${record.id}.pdf`;
 
   const isDownload = new URL(request.url).searchParams.get("download") === "1";
@@ -49,6 +36,7 @@ export const GET = withApi<Context>(async (request, { params }) => {
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": `${disposition}; filename="${filename}"`,
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-store",
     },
   });

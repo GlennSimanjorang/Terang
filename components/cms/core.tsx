@@ -108,6 +108,21 @@ export async function api<T>(path: string, method = "GET", input?: unknown, sign
 }
 
 const errorLabels: Record<string, [string, string]> = {
+  PDF_MISSING: [
+    "File PDF invoice tidak ditemukan. Data invoice tetap tersimpan. PDF perlu dipulihkan dari cadangan.",
+    "The invoice PDF is missing. The invoice data is still saved. The PDF must be restored from backup.",
+  ],
+  PDF_CORRUPT: [
+    "File PDF invoice rusak. Data invoice tetap tersimpan. PDF perlu dipulihkan dari cadangan.",
+    "The invoice PDF is corrupt. The invoice data is still saved. The PDF must be restored from backup.",
+  ],
+  PDF_LEGACY: ["PDF belum tersimpan. Buka detail invoice untuk membuatnya.", "No PDF is stored yet. Open invoice details to generate it."],
+  PDF_ALREADY_STORED: ["PDF sudah tersimpan. Muat ulang invoice untuk mengunduhnya.", "A PDF is already stored. Reload the invoice to download it."],
+  PDF_GENERATION_FAILED: ["Pembuatan PDF belum dapat dikonfirmasi. Muat ulang invoice sebelum mencoba lagi.", "PDF generation could not be confirmed. Reload the invoice before trying again."],
+  INVOICE_CREATE_UNCERTAIN: [
+    "Invoice mungkin sudah tersimpan. Coba kirim ulang tanpa mengubah isian di formulir ini agar ID pengiriman tetap sama. Periksa riwayat invoice sebelum memuat ulang halaman, membuka kembali formulir, atau membuat invoice lain.",
+    "The invoice may already have been saved. Retry without changing this form to reuse the same submission ID. Check invoice history before refreshing, reopening the form, or creating another invoice.",
+  ],
   UNAUTHORIZED: ["Sesi berakhir. Silakan masuk kembali.", "Your session ended. Sign in again."],
   FORBIDDEN: ["Anda tidak memiliki akses untuk tindakan ini.", "You don’t have permission for this action."],
   INVALID_CREDENTIALS: ["Email atau kata sandi salah.", "The email or password is incorrect."],
@@ -115,6 +130,9 @@ const errorLabels: Record<string, [string, string]> = {
   CANNOT_MODIFY_SELF: ["Tindakan ini tidak tersedia untuk akun sendiri.", "This action is unavailable for your own account."],
   INVALID_TOKEN: ["Tautan tidak berlaku atau sudah kedaluwarsa.", "This link is invalid or has expired."],
   VERSION_CONFLICT: ["Draf telah berubah. Muat versi terbaru sebelum melanjutkan.", "The draft changed. Load the latest version before continuing."],
+  STALE_INVOICE: ["Invoice sudah berubah. Salin perubahan Anda sebelum memuat ulang.", "Invoice changed. Copy your edits before reloading."],
+  SUBMISSION_CONFLICT: ["Pengiriman sudah diproses. Periksa daftar invoice.", "Submission already processed. Check the invoice list."],
+  SUBMISSION_DELETED: ["Invoice sudah dihapus.", "Invoice has been deleted."],
   NOTHING_TO_PUBLISH: ["Tidak ada perubahan untuk diterbitkan.", "There are no changes to publish."],
   INCOMPLETE_CONTENT: ["Lengkapi konten sebelum menerbitkan.", "Complete the required content before publishing."],
   VALIDATION_ERROR: ["Periksa isian yang ditandai.", "Review the highlighted values."],
@@ -353,7 +371,7 @@ function Confirmation({ prompt, action, close, afterSuccess, neutral = false }: 
   const [error, setError] = useState<unknown>();
   const locked = useRef(false);
   const record = prompt.record;
-  const blocked = error instanceof CmsError && ["MEDIA_IN_USE", "VERSION_CONFLICT", "FORBIDDEN", "UNAUTHORIZED", "NOT_FOUND", "LAST_ADMIN"].includes(error.code);
+  const blocked = error instanceof CmsError && ["MEDIA_IN_USE", "VERSION_CONFLICT", "FORBIDDEN", "UNAUTHORIZED", "NOT_FOUND", "LAST_ADMIN", "PDF_ALREADY_STORED"].includes(error.code);
 
   async function submit(dismiss: Dismiss) {
     if (locked.current || blocked) return;

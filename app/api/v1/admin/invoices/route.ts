@@ -1,6 +1,6 @@
 import { ok, parseJson, validate, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
-import { invoiceInputSchema } from "@/lib/server/invoice-schemas";
+import { createInvoiceSchema } from "@/lib/server/invoice-schemas";
 import { createInvoice, listInvoices } from "@/lib/server/invoices";
 
 export const runtime = "nodejs";
@@ -14,7 +14,7 @@ export const GET = withApi(async (request: Request) => {
 
 export const POST = withApi(async (request: Request) => {
   const { user } = await requireRole(request, ["admin"]);
-  const body = validate(invoiceInputSchema, await parseJson(request));
-  const invoice = await createInvoice(body, user.id);
+  const { submissionId, ...body } = validate(createInvoiceSchema, await parseJson(request));
+  const invoice = await createInvoice(body, user.id, submissionId);
   return ok(invoice, {}, 201);
 });

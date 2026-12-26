@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { InvoicePdfWrite, removeInvoicePdf } from "./invoice-pdf-storage";
 import { allocateInvoiceNumber, lockNumbering } from "@/lib/server/invoice-numbering";
 import { Prisma } from "@prisma/client";
 import { ApiError, notFound, validationError } from "@/lib/server/api";
@@ -64,6 +66,7 @@ export type InvoiceSummaryDto = {
   footerHeight: number | null;
   notes: string | null;
   createdAt: string;
+  revision: number;
   updatedAt: string;
   issuer: { id: string; name: string; docCode: string; templateKey: InvoiceTemplateKey; numberPrefix: string };
   customer: {
@@ -75,6 +78,7 @@ export type InvoiceSummaryDto = {
 };
 
 export type InvoiceDto = InvoiceSummaryDto & {
+  pdfSource: "legacy" | "reconstructed" | "original";
   issuer: InvoiceSummaryDto["issuer"] & {
     logoMediaId: string | null;
     signatureMediaId: string | null;
@@ -141,6 +145,7 @@ export function invoiceSummaryDto(record: SummaryRecord): InvoiceSummaryDto {
     footerHeight: record.footerHeight,
     notes: record.notes,
     createdAt: record.createdAt.toISOString(),
+    revision: record.revision,
     updatedAt: record.updatedAt.toISOString(),
     issuer: {
       id: record.issuer.id,
@@ -162,6 +167,7 @@ export function invoiceDto(record: InvoiceRecord): InvoiceDto {
   const summary = invoiceSummaryDto(record);
   return {
     ...summary,
+    pdfSource: record.pdfKey === null ? "legacy" : record.pdfReconstructed ? "reconstructed" : "original",
     issuer: {
       ...summary.issuer,
       logoMediaId: record.issuer.logoMediaId,
@@ -198,9 +204,9 @@ export function invoiceDto(record: InvoiceRecord): InvoiceDto {
   };
 }
 
-export async function invoiceTransaction<Result>(run: (db: Prisma.TransactionClient) => Promise<Result>) {
+async function invoiceTransaction<Result>(run: (db: Prisma.TransactionClient) => Promise<Result>) {
   try {
-    return await prisma.$transaction(run, { isolationLevel: "ReadCommitted" });
+    return await prisma.$transaction(run, { isolationLevel: "ReadCommitted", timeout: 30000 });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError &&
       (error.code === "P2034" || (error.code === "P2010" && ["40001", "40P01", "55P03"].includes(String(error.meta?.code))))) {
@@ -352,8 +358,32 @@ function buildSnapshot(
   };
 }
 
-export async function createInvoice(input: InvoiceInput, userId: string): Promise<InvoiceDto> {
-  const record = await invoiceTransaction(async (db) => {
+async function saveInvoice(run: (db: Prisma.TransactionClient, pdf: InvoicePdfWrite) => Promise<InvoiceRecord>) {
+  const pdf = new InvoicePdfWrite();
+  let committed = false;
+  try {
+    const record = await invoiceTransaction(db => run(db, pdf));
+    committed = true;
+    return invoiceDto(record);
+  } finally {
+    await pdf.cleanup(committed);
+  }
+}
+
+export async function createInvoice(input: InvoiceInput, userId: string, key: string): Promise<InvoiceDto> {
+  return saveInvoice(async (db, pdf) => {
+    // Strict Zod objects emit fields in schema order. Serialize retries across issuers.
+    const digest = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+    await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    const receipt = await db.invoiceSubmission.findUnique({ where: { key } });
+    if (receipt) {
+      if (receipt.userId !== userId || receipt.digest !== digest) {
+        throw new ApiError(409, "SUBMISSION_CONFLICT", "ID pengiriman sudah digunakan.");
+      }
+      const saved = await db.invoice.findUnique({ where: { id: receipt.invoiceId }, include: invoiceInclude });
+      if (!saved) throw new ApiError(409, "SUBMISSION_DELETED", "Invoice sudah dihapus.");
+      return saved;
+    }
     await lockNumbering(db, input.issuerId);
     const { issuer, bankAccount } = await resolveIssuerAndBank(db, input.issuerId);
     const templateKey = inferTemplateKey(issuer);
@@ -367,7 +397,7 @@ export async function createInvoice(input: InvoiceInput, userId: string): Promis
     });
 
     try {
-      return await db.invoice.create({
+      const saved = await db.invoice.create({
         data: {
           issuerId: issuer.id,
           bankAccountId: bankAccount.id,
@@ -409,6 +439,8 @@ export async function createInvoice(input: InvoiceInput, userId: string): Promis
         },
         include: invoiceInclude,
       });
+      await db.invoiceSubmission.create({ data: { key, userId, digest, invoiceId: saved.id } });
+      return pdf.publish(db, saved);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new ApiError(409, "NUMBER_EXISTS", "Nomor invoice sudah digunakan.");
@@ -416,11 +448,10 @@ export async function createInvoice(input: InvoiceInput, userId: string): Promis
       throw error;
     }
   });
-  return invoiceDto(record);
 }
 
-export async function updateInvoice(id: string, input: InvoiceInput): Promise<InvoiceDto> {
-  const record = await invoiceTransaction(async (db) => {
+export async function updateInvoice(id: string, input: InvoiceInput, revision: number): Promise<InvoiceDto> {
+  return saveInvoice(async (db, pdf) => {
     const existing = await db.invoice.findUnique({
       where: { id },
       include: {
@@ -457,10 +488,17 @@ export async function updateInvoice(id: string, input: InvoiceInput): Promise<In
       },
     };
 
+    // PostgreSQL rechecks the predicate after waiting for a concurrent writer.
+    const claim = await db.invoice.updateMany({
+      where: { id, revision },
+      data: { revision: { increment: 1 } },
+    });
+    if (!claim.count) throw new ApiError(409, "STALE_INVOICE", "Invoice sudah berubah. Invoice has changed.");
+
     await db.invoiceSection.deleteMany({ where: { invoiceId: id } });
     await db.invoiceSpecItem.deleteMany({ where: { invoiceId: id } });
 
-    return db.invoice.update({
+    const updated = await db.invoice.update({
       where: { id },
       data: {
         customerName: input.customer.name,
@@ -495,17 +533,34 @@ export async function updateInvoice(id: string, input: InvoiceInput): Promise<In
       },
       include: invoiceInclude,
     });
+    return pdf.publish(db, updated);
   });
-  return invoiceDto(record);
+}
+
+export async function generateLegacyPdf(id: string, revision: number) {
+  return saveInvoice(async (db, pdf) => {
+    // Serialize against edits and DELETE before loading nested invoice data.
+    await db.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${id} FOR UPDATE`;
+    const record = await db.invoice.findUnique({ where: { id }, include: invoiceInclude });
+    if (!record || record.status === "void") notFound("Invoice tidak ditemukan.");
+    if (record.pdfKey !== null) {
+      throw new ApiError(409, "PDF_ALREADY_STORED", "PDF sudah tersimpan. Muat ulang invoice.");
+    }
+    if (record.revision !== revision) {
+      throw new ApiError(409, "STALE_INVOICE", "Invoice sudah berubah. Muat ulang invoice.");
+    }
+    return pdf.publish(db, record, true);
+  });
 }
 
 export async function deleteInvoice(id: string): Promise<void> {
-  await invoiceTransaction(async (db) => {
+  const deleted = await invoiceTransaction(async (db) => {
     const existing = await db.invoice.findUnique({ where: { id }, select: { id: true } });
     if (!existing) notFound("Invoice tidak ditemukan.");
     // The retention trigger records the number atomically with deletion.
-    await db.invoice.delete({ where: { id } });
+    return db.invoice.delete({ where: { id }, select: { pdfKey: true } });
   });
+  await removeInvoicePdf(deleted.pdfKey);
 }
 
 export async function getInvoiceRecord(id: string): Promise<InvoiceRecord> {

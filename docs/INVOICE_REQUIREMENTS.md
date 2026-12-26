@@ -8,7 +8,13 @@ Manage prefix and next sequence independently for each template in Settings. Sho
 
 ## DEC-02 — Stored final PDF
 
-Keep one final PDF per invoice in private storage. Serve that file for download. A successful edit replaces it without version history. Changes to Settings must leave prior files intact. Persisted invoice data and its final PDF must correspond after success, failure or retry. Preserve admin-only access and support existing invoices missing a stored PDF. The legacy recovery policy remains open.
+Keep one final PDF per invoice in private storage. Serve that file for download. A successful edit replaces it without version history. Changes to Settings must leave prior files intact. Persisted invoice data and its final PDF must correspond after success, failure or retry. Preserve admin-only access. DEC-11 governs legacy invoices.
+
+## DEC-11 — Explicit legacy PDF generation
+
+Approved Option C. Admins can open existing invoices with no stored PDF. On detail, offer generation only when the stored key is null. Require explicit confirmation in the selected language that the reconstructed PDF may differ from the originally issued document. Opening, previewing, downloading and migrating must never initiate generation.
+
+Use the persisted invoice, stored amounts, available snapshots and available assets. Preserve all billing fields, dates, number, sequence and revision. Store the reconstruction as the authoritative PDF with durable provenance. A subsequent successful edit replaces the file and resets its provenance for the new revision. Keep one current file with no version history. Exclude automatic backfill, bulk generation and replacement of any existing reference, including a missing or corrupt file.
 
 ## DEC-03 — Actual PDF preview
 

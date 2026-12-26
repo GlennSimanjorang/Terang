@@ -102,3 +102,6 @@ export const invoiceInputSchema = z.strictObject({
 
 export type InvoiceInput = z.infer<typeof invoiceInputSchema>;
 export type InvoiceSpecInput = z.infer<typeof specItemSchema>;
+
+export const createInvoiceSchema = invoiceInputSchema.extend({ submissionId: z.string().uuid() });
+export const editInvoiceSchema = invoiceInputSchema.extend({ revision: z.number().int().nonnegative() });

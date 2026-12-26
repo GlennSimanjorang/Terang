@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   api,
+  CmsError,
+  Feedback,
+  PendingButton,
   pageDescriptions,
   useConfirm,
   useLanguage,
@@ -68,6 +71,58 @@ export function InvoiceList({ create, id, startEditing = false }: { create: bool
 
 function historyNumber(inv: InvoiceSummaryDto) {
   return inv.number && displayInvoiceNumber(inv.templateKey, inv.number, inv.issuer.numberPrefix);
+}
+
+function InvoiceDownload({ id, primary = false }: { id: string; primary?: boolean }) {
+  const { t } = useLanguage();
+  const inFlight = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>();
+
+  async function download() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
+    setError(undefined);
+    try {
+      const response = await fetch(`/api/cms/admin/invoices/${encodeURIComponent(id)}/pdf?download=1`, {
+        cache: "no-store",
+        headers: { "X-Terang-CMS": "1" },
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        const code = response.status === 401 ? "UNAUTHORIZED" : response.status === 403 ? "FORBIDDEN" : body?.error?.code;
+        throw new CmsError(response.status, typeof code === "string" ? code : "INTERNAL_ERROR", "");
+      }
+      if (response.headers.get("Content-Type")?.split(";")[0].trim() !== "application/pdf") {
+        throw new Error("Unexpected download type");
+      }
+      const blob = await response.blob();
+      if (await blob.slice(0, 5).text() !== "%PDF-") throw new Error("Invalid PDF response");
+      const filename = response.headers.get("Content-Disposition")?.match(/filename="([a-zA-Z0-9._ -]+\.pdf)"/i)?.[1];
+      const link = document.createElement("a");
+      link.download = filename ?? "invoice.pdf";
+      link.href = URL.createObjectURL(blob);
+      try {
+        link.click();
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }
+    } catch (reason) {
+      setError(reason);
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
+  }
+
+  return <>
+    <PendingButton type="button" className={primary ? "cms-primary cms-button" : "cms-button"}
+      pending={pending} pendingLabel={t("Mengunduh…", "Downloading…")} onClick={download}>
+      {primary ? t("Unduh PDF", "Download PDF") : "PDF"}
+    </PendingButton>
+    <Feedback error={error} />
+  </>;
 }
 
 function InvoiceTable() {
@@ -216,13 +271,7 @@ function InvoiceTable() {
                       <Link href={`/cms/invoices?id=${encodeURIComponent(inv.id)}&edit=1`} className="cms-button">
                         {t("Ubah", "Edit")}
                       </Link>
-                      <a
-                        href={`/api/cms/admin/invoices/${encodeURIComponent(inv.id)}/pdf?download=1`}
-                        className="cms-button"
-                        download
-                      >
-                        PDF
-                      </a>
+                      <InvoiceDownload id={inv.id} />
                       <button type="button" className="cms-button" onClick={() => handleDelete(inv)}>
                         {t("Hapus", "Delete")}
                       </button>
@@ -251,7 +300,7 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
   const { t } = useLanguage();
   const router = useRouter();
   const notify = useToast();
-  const { confirmDestructive, confirmation } = useConfirm();
+  const { confirmDestructive, confirmNeutral, confirmation } = useConfirm();
   const [invoice, setInvoice] = useState<InvoiceDto>();
   const wideLayout = useSyncExternalStore(subscribeWideLayout, getWideLayout, getWideLayoutServer);
   const [previewOverride, setPreviewOverride] = useState<boolean | null>(null);
@@ -273,6 +322,30 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
       });
     return () => controller.abort();
   }, [id, revision]);
+
+  function handleGeneration() {
+    if (!invoice || invoice.pdfSource !== "legacy") return;
+    confirmNeutral({
+      title: t("Buat PDF untuk invoice lama?", "Generate a PDF for this legacy invoice?"),
+      description: t(
+        "PDF akan dibuat dari data invoice yang tersimpan dan aset yang tersedia. Hasilnya mungkin berbeda dari PDF asli yang pernah diterbitkan. PDF ini akan disimpan untuk semua unduhan berikutnya.",
+        "The PDF will use saved invoice data and available assets. It may differ from the originally issued PDF. This copy will be stored for future downloads.",
+      ),
+      record: { name: invoice.number ? invoice.preview.number : invoice.projectName },
+      label: t("Buat PDF", "Generate PDF"),
+      pendingLabel: t("Membuat PDF…", "Generating PDF…"),
+    }, async () => {
+      try {
+        const result = await api<InvoiceDto>(`admin/invoices/${encodeURIComponent(invoice.id)}/pdf`, "POST", {
+          confirmed: true, revision: invoice.revision,
+        });
+        setInvoice(result.data);
+      } catch (error) {
+        if (error instanceof CmsError && error.status < 500) throw error;
+        throw new CmsError(503, "PDF_GENERATION_FAILED", "");
+      }
+    });
+  }
 
   function handleDelete() {
     if (!invoice) return;
@@ -337,13 +410,13 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
                 {t("Tampilkan Pratinjau", "Show Preview")}
               </button>
             )}
-            <a
-              href={`/api/cms/admin/invoices/${encodeURIComponent(invoice.id)}/pdf?download=1`}
-              className="cms-primary cms-button"
-              download
-            >
-              {t("Unduh PDF", "Download PDF")}
-            </a>
+            {invoice.pdfSource === "legacy" ? (
+              <button type="button" className="cms-primary cms-button" onClick={handleGeneration}>
+                {t("Buat PDF", "Generate PDF")}
+              </button>
+            ) : (
+              <InvoiceDownload key={invoice.id} id={invoice.id} primary />
+            )}
             <button type="button" className="cms-button" onClick={() => setEditing(true)}>
               {t("Ubah", "Edit")}
             </button>
@@ -353,6 +426,12 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
           </div>
         </div>
 
+        {invoice.pdfSource === "legacy" && (
+          <p role="status">{t("PDF untuk invoice lama ini belum tersimpan.", "This legacy invoice has no stored PDF.")}</p>
+        )}
+        {invoice.pdfSource === "reconstructed" && (
+          <p role="status">{t("PDF dibuat ulang dari data invoice lama.", "PDF reconstructed from saved legacy invoice data.")}</p>
+        )}
         <div className="cms-invoice-detail-meta">
           <div><small>{t("Pelanggan", "Customer")}</small><div><strong>{invoice.customer.name}</strong>{invoice.customer.contactName ? ` (${invoice.customer.contactName})` : ""}</div></div>
           <div><small>{t("Acara", "Event")}</small><div><strong>{invoice.projectName}</strong>{invoice.projectVenue ? ` — ${invoice.projectVenue}` : ""}</div></div>

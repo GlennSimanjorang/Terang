@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, CmsError, Feedback, PendingButton, useConfirm, useLanguage, useToast, useUnsaved } from "./core";
 import type { IssuerDto } from "./invoice-masters";
 import { InvoicePreview } from "./invoice-preview";
@@ -38,6 +38,7 @@ export type InvoiceSummaryDto = {
   footerHeight: number | null;
   notes: string | null;
   createdAt: string;
+  revision: number;
   updatedAt: string;
   issuer: { id: string; name: string; docCode: string; templateKey: InvoiceTemplateKey; numberPrefix: string };
   customer: {
@@ -49,6 +50,7 @@ export type InvoiceSummaryDto = {
 };
 
 export type InvoiceDto = InvoiceSummaryDto & {
+  pdfSource: "legacy" | "reconstructed" | "original";
   issuer: InvoiceSummaryDto["issuer"] & {
     logoMediaId: string | null;
     signatureMediaId: string | null;
@@ -624,8 +626,13 @@ export function InvoiceForm({
     );
   }
 
+  const [originalRevision] = useState(invoice?.revision);
+  const submitting = useRef(false);
+  const submission = useRef<string | null>(null);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (submitting.current) return;
     const nextClientErrors: Record<string, string> = {};
     if (!issuerId) nextClientErrors.issuerId = t("Template wajib dipilih.", "Template is required.");
     if (!customerName.trim()) nextClientErrors["customer.name"] = t("Nama perusahaan / pelanggan wajib diisi.", "Company / customer name is required.");
@@ -641,6 +648,7 @@ export function InvoiceForm({
     }
 
     setClientErrors({});
+    submitting.current = true;
     setBusy(true);
     setError(undefined);
     try {
@@ -688,13 +696,16 @@ export function InvoiceForm({
           : [],
       };
 
+      if (!invoice) submission.current ??= crypto.randomUUID();
       const res = invoice
-        ? await api<InvoiceDto>(`admin/invoices/${encodeURIComponent(invoice.id)}`, "PUT", payload)
-        : await api<InvoiceDto>("admin/invoices", "POST", payload);
+        ? await api<InvoiceDto>(`admin/invoices/${encodeURIComponent(invoice.id)}`, "PUT", { ...payload, revision: originalRevision })
+        : await api<InvoiceDto>("admin/invoices", "POST", { ...payload, submissionId: submission.current });
       notify(invoice ? t("Perubahan invoice disimpan.", "Invoice updated.") : t("Invoice berhasil disimpan.", "Invoice saved."));
       onSaved(res.data);
     } catch (reason) {
-      setError(reason);
+      const uncertain = !invoice && submission.current &&
+        (!(reason instanceof CmsError) || reason.status >= 500 || reason.status === 408 || reason.status < 400);
+      setError(uncertain ? new CmsError(0, "INVOICE_CREATE_UNCERTAIN", "") : reason);
       setMobilePane("form");
       if (reason instanceof CmsError) {
         for (const detail of reason.details) {
@@ -706,6 +717,7 @@ export function InvoiceForm({
         }
       }
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }

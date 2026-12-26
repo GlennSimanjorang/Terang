@@ -1,6 +1,6 @@
 import { ok, parseJson, validate, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
-import { invoiceInputSchema } from "@/lib/server/invoice-schemas";
+import { editInvoiceSchema } from "@/lib/server/invoice-schemas";
 import { deleteInvoice, getInvoice, updateInvoice } from "@/lib/server/invoices";
 
 export const runtime = "nodejs";
@@ -17,8 +17,8 @@ export const GET = withApi<Context>(async (request, { params }) => {
 export const PUT = withApi<Context>(async (request, { params }) => {
   await requireRole(request, ["admin"]);
   const { id } = await params;
-  const body = validate(invoiceInputSchema, await parseJson(request));
-  return ok(await updateInvoice(id, body));
+  const { revision, ...body } = validate(editInvoiceSchema, await parseJson(request));
+  return ok(await updateInvoice(id, body, revision));
 });
 
 export const DELETE = withApi<Context>(async (request, { params }) => {

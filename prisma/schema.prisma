@@ -313,6 +313,9 @@ model Invoice {
   issuerId        String
   number          String?
   numberIsCustom  Boolean       @default(false)
+  revision        Int           @default(0)
+  pdfKey          String?       @unique
+  pdfReconstructed Boolean      @default(false)
   status          InvoiceStatus @default(draft)
   issueDate       DateTime      @db.Date
   dueDate         DateTime?     @db.Date
@@ -398,4 +401,12 @@ model InvoiceSpecItem {
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
   @@index([invoiceId, order])
+}
+
+// Survives invoice deletion to prevent resurrection on retry.
+model InvoiceSubmission {
+  key String @id
+  userId String
+  digest String
+  invoiceId String
 }

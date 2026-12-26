@@ -1,6 +1,98 @@
 # Invoice refinement progress
 
-**R03.1 local migration and final numbering presentation verified. Production remains outside this approval.**
+**R03.3 officially approved and closed. Owner manual acceptance passed 21/21.**
+
+| Owner acceptance area | Passed |
+|---|---:|
+| Invoice History & Detail | 4/4 |
+| Create & Download | 5/5 |
+| PDF Persistence | 3/3 |
+| Edit Invoice | 4/4 |
+| Legacy PDF Generation | 5/5 |
+| **Total** | **21/21** |
+
+### R06 History and Detail observations
+
+Three non-blocking visual observations remain in the existing R06 scope. Download error feedback increases history row height. Action buttons wrap and become misaligned. PARATAXIS invoice numbers wrap across multiple lines.
+
+### Deferred production release gates
+
+Verify Docker container recreation with persistent PDF storage and production service-account read and write permissions on the private volume.
+
+## R03.3C — Local migration and closeout
+
+### Backup and deployment
+
+- Verified feature/invoice-refinement with the existing uncommitted R03.2 and R03.3 work. No project Prisma engine holder or other database client was present at the write gate. Verified localhost:5432/terang_dev on loopback, public schema, 12 successful migrations and exactly one pending migration. Reviewed the SQL adding provenance and its key constraint.
+- Fresh local backup at `%LOCALAPPDATA%\TerangBackups\r033c-20261226-2349\terang_dev.dump`. The same folder contains baseline.json, storage.txt and checksums.csv. The configured private-invoices directory was absent and all three keys were null. There were no private files to archive. PostgreSQL custom dump, 139-line archive listing and full extraction to the null device exited successfully. SHA-256 checks passed before deployment and after smoke checks.
+- Applied only `20261226030000_invoice_pdf_provenance` with `npx.cmd prisma migrate deploy`. Then `npx.cmd prisma generate` succeeded. Generated and source schemas matched ignoring whitespace. Prisma status and the completed migration ledger verified 13 of 13 current.
+
+### Integrity and smoke evidence
+
+The pre-deployment manifest matched again before deploy, immediately after migration and after smoke checks. The comparison included every existing field, billing snapshots, issuer and bank data, seven sections, 12 line items, 22 specification rows, both counters, zero retired numbers and zero submission receipts. Each existing row gained only the expected false reconstruction flag. All keys remain null. Storage stayed absent.
+
+| Number | Total IDR | Revision |
+|---|---:|---:|
+| Inv1 | 23,030,030 | 0 |
+| Inv2 | 70,358,974 | 0 |
+| INV/2026/0001 | 30,000,000 | 0 |
+
+Loopback Next dev on port 3391 used PostgreSQL read-only transactions and an existing active admin session. Chrome loaded history and all three detail pages. Each displayed the legacy notice and generation option. Download GET returned 409 PDF_LEGACY. Anonymous history, detail, PDF and number preview each returned 401. TERANG previewed Inv3 and PARATAXIS previewed INV/2026/0002 for 2026-12-26. Counters stayed at 2 and 1. The smoke server was stopped.
+
+### Owner acceptance and release
+
+- [ ] Open history and all three details in both languages. Confirm numbers, billing data, totals, legacy status and the reconstruction warning. Cancel the prompt to preserve history.
+- [ ] Check both provisional numbers without saving. Use disposable isolated invoices for any acceptance actions that publish or replace PDFs.
+- [ ] Confirm production container recreation and service-account read/write permissions on the private mount before release. Pause writes, take matched database and file backups, apply approved migrations and start matching generated handlers. Keep writes paused for incompatible rollback and reconcile unreferenced files after interruptions.
+
+Recommended commit boundaries for the preserved worktree
+
+1. R03.2 submission migration, schema and request validation, create and edit handlers, revision checks, form and feedback changes and concurrency tests.
+2. R03.3 private PDF key migration, storage helper, transactional save and deletion, authenticated download, deployment and ignore files, font tracing and storage tests.
+3. DEC-11 provenance migration, generation handler, detail confirmation, history and detail feedback, legacy tests and decision, requirement and progress updates. Split shared Prisma, service and CMS files by hunk.
+
+## R03.3B operational QC
+
+- Read-only baseline on feature/invoice-refinement with existing changes. Local PostgreSQL public schema on 5432 returned 12 migrations and three invoices in terang_dev and 13 migrations and 24 invoices in terang_invoice_r031_test. Zero source test rows reference files before fixtures.
+- PASS. Verified the approved project engine holder and stopped it after graceful close failed. npx.cmd prisma generate completed cleanly. Rechecked development read-only at 12 migrations and three invoices. Source test database has 13 migrations and 28 invoices including four disposable saves. The isolated writes consumed test numbers and submission receipts. Existing rows received no backfill.
+- PASS. Dedicated Next dev process on loopback 3298, temporary application copy and private root under %TEMP%/terang-b3918/private. Verified resolved directory, database identity and empty reference baseline before fixtures. Live Chrome used CMS dispatcher POST and PUT, invoice detail and real download handlers. Both brands matched allocation previews and computed 2 × 3 × 125000 = 750000. Anonymous access returned 401. Editor GET and POST returned 403. Public and media probes returned 404.
+- PASS. Simulated legacy state only on two newly owned rows. Checked Indonesian and English warnings, cancel and explicit confirmation, reconstruction label and browser download. Compared all invoice fields except publication metadata and all sequence rows before and after. An edit advanced revision to one, replaced the file and cleared provenance. Changing issuer tagline left bytes stable.
+- PASS after frontend fix. Detail and history share a pending download button. The CMS checks HTTP status, PDF type and signature before saving. Existing Feedback labels explain in Indonesian and English that invoice data remains saved and the missing or corrupt PDF needs restoration from backup.
+- Focused live Chrome retest used only the isolated restore database and its private directory. TERANG and PARATAXIS filenames and bytes matched the server response and stored checksums. Detail showed both fault messages in both languages. History showed the corrupt-file message. No failed download created a file. Two immediate clicks issued one request. Offline, expired session and editor denial showed feedback. Full invoice rows matched before and after, including keys and provenance. Fault injection left files missing or damaged until the QC harness restored the original bytes. All four hashes then matched. TypeScript and targeted ESLint passed. QC process stopped.
+- PASS. Restarted the isolated web application against the same private directory. Four authenticated responses matched the stored SHA-256 values. Stopped the isolated application, checked zero other client connections, captured a manifest and made a coordinated custom-format PostgreSQL dump and private ZIP. Verified archive hashes, dump listing and full extraction, and compared extracted file hashes.
+- PASS. Restored into new local terang_b3918_restore with separate %TEMP%/terang-b3918/restore. Verified 13 migrations, 28 invoice reference and revision records, all three sequence rows and 21 receipts against the manifest. Four of four referenced files matched their checksums and authenticated responses, including one reconstructed copy. Rechecked matching file hashes after fault probes. QC web processes stopped. Retain the isolated fixture storage with the test references.
+- UNVERIFIED deployment gates. Compose declares invoice-pdfs at /app/private-invoices and the image assigns ownership to node. Docker unavailable. Confirm container recreation, actual volume ownership, read/write permissions and private routing on the deployment host. These gates are separate from local migration approval.
+- Isolated runbook. Verify effective test URL and dedicated empty private directory. Drain writes and active transactions. Snapshot the pre-upgrade database and volume together, apply approved migrations and start matching cleanly generated handlers. Keep writes paused during rollback to older handlers. Preserve the volume and both PDF columns.
+- For restoration, stop all writers, record references, revisions, flags, sequences and receipts. Use pg_dump -Fc and archive the private root under the same backup identifier. Check pg_restore --list, extract the dump to a null sink, test storage archive extraction and verify both archive hashes. Restore with pg_restore --exit-on-error into a new empty database and extract into a separate private directory. Compare the recorded rows and SHA-256 of every referenced file and authenticated response. Quarantine unreferenced files only after checking committed keys with writers stopped. Crashes can leave staged files and mismatched backups can lose authoritative bytes.
+
+## R03.3A — Explicit legacy generation (DEC-11 Option C)
+
+An admin confirms generation on invoice detail. POST to the existing PDF route requires confirmation and the displayed revision. The transaction locks the invoice row, checks visibility, revision and null key, then loads the stored record with its ordered items. The existing PDF model reads stored amounts and available snapshot fields. Missing historical assets and current renderer defaults can affect appearance. A successful explicit edit publishes its own revision and resets reconstruction provenance.
+
+The additive invoice_pdf_provenance migration adds Invoice.pdfReconstructed, default false. A check requires a key when true. The original nullable unique key migration stays intact. A key alone cannot distinguish a reconstruction. Null keys stay eligible. Both migrations were applied only to localhost:5432/terang_invoice_r031_test public, now 13 complete. Existing legacy invoices stay untouched until an admin acts. No automatic generation or version history.
+
+### Storage review
+
+- The admin role check covers both routes. The CMS dispatcher checks the session and mutation origin. Detail returns provenance without a path. Public, build and upload roots are excluded. The dedicated Compose mount must be writable only by the web service. Reads validate key syntax and link count, compare the open handle with the inspected file, then verify its SHA-256. Keep the parent directory under trusted control.
+- Existing unique key SQL allows multiple nulls. Row locking serializes generation with other requests, edits and deletion. Publication also matches revision and prior reference. Exclusive staging, file sync, transaction-scoped lock and committed-reference lookup protect against rollback and lost acknowledgements. Previous files become disposable after commit. A crash or unavailable database can defer cleanup. Disk loss requires a matched restore. Windows skips directory sync.
+- Keep writes drained during upgrades and rollback. Older handlers can leave mismatched bytes or stale reconstruction flags. Apply approved additive migrations, generate the matching client in a clean environment and switch all web instances together. Preserve both columns and the persistent volume. See [reconciliation](../README.md#private-invoice-pdfs).
+
+### Focused evidence and R03.3B handoff
+
+- scripts/invoice-legacy-pdf.test.ts used synthetic invoices in the guarded test database and temporary storage. Verified admin access, confirmation, preservation of the complete record and counters, byte identity, reconstruction provenance and reset after edit, duplicate requests, edit/delete races, failed render/write/transaction, cleanup, linked files and directory, traversal, and damaged or absent referenced bytes. Test creation and deletion consume test numbers and retain receipts.
+- Headless Chrome with mocked CMS responses exercised Indonesian and English warning, pending lock, failure, retry and download transition. Confirm both languages through the real CMS dispatcher on staging.
+- Local Windows Prisma generation encountered a loaded engine DLL. The existing engine matched the packaged checksum and generated client queries and writes exercised the new field. Require a clean generation during isolated deployment. The form has an existing synchronous state update lint finding in its numbering effect.
+- On isolated staging, back up the pre-migration database and private directory with writes paused. Rehearse migration and startup, confirm legacy detail without generation, then reconstruct a fixture with an admin. Compare counters, snapshot, revision and SHA-256. Recreate the web container and repeat the download. Drain writes, take a matched database and volume backup, restore both into a separate isolated environment and verify every referenced checksum and reconstructed flag. Exercise a missing file and cleanup warning, reconcile with writes paused and verify access restrictions.
+
+## R03.3 — Private final PDFs (DEC-02)
+
+- PDF-STORE-01 and 04. Admin GET reads a private, checksum-verified file. Inline and attachment use the same bytes. Legacy rows return 409. Missing, inaccessible or damaged files return 503. Restore the matching backup for a broken reference.
+- PDF-STORE-02 and 03. Render the saved transaction record with the existing PDFKit templates after allocation or revision claim. A successful submission replay returns its invoice without publishing again. The new key and invoice commit together. Failed writes roll back numbering, receipts and edits. Cleanup waits for the publishing lock and checks the committed reference after uncertain outcomes.
+- PDF-STORE-05. Deletion returns the actual removed key. Cleanup follows commit, preserving the existing number retirement trigger and receipts. See [storage and reconciliation](../README.md#private-invoice-pdfs).
+- Additive migration 20261226020000_invoice_pdf adds nullable unique Invoice.pdfKey. The initial isolated run reached 12 migrations. See R03.3C for the current local baseline.
+- Focused scripts/invoice-storage.test.ts used isolated temporary directories and PostgreSQL. Covered both templates, byte equality, Settings and fresh process reads, auth, traversal, replay, stale and racing edits, render and storage errors, rollback after staging, delete rollback, cleanup failure, missing/corrupt and legacy states. Test saves consume isolated numbers and retain test receipts and retired numbers.
+- DEC-11 Option C supersedes the earlier legacy proposal. See R03.3A above.
+- Manual QC on isolated staging. Save both brands and compare numbers and totals with the PDFs. Compare download SHA-256 before and after changing issuer, bank and artwork and recreating the web container. Race two tabs, check the winning revision and retry the stale save. Test anonymous/editor access, legacy and missing-file messages, then delete a test invoice and confirm 404 and cleanup. Restore a matched backup pair and verify checksums.
 
 | Phase | Status | Evidence |
 |---|---|---|
@@ -8,7 +100,9 @@
 | R01 Original Invoice Comparison | Completed for planning | Completion supplied in R02 closeout. Original comparison files were not located in this documentation directory. |
 | R02 Requirement & Decision Lock | Completed for planning | [Requirements](INVOICE_REQUIREMENTS.md), [DEC-01 through DEC-10](INVOICE_DECISIONS.md), [roadmap and acceptance criteria](INVOICE_ROADMAP.md) |
 | R03.1 | Isolated checks and local migration verified | [DEC-01](INVOICE_REQUIREMENTS.md#dec-01--automatic-invoice-numbering) · see below |
-| R03.2–R08 | Pending | Follow the roadmap in order. |
+| R03.2 | Approved | Final manual approval received. |
+| R03.3 | Approved and closed | Owner manual acceptance passed 21/21 |
+| R03.4–R08 | Pending | Follow the roadmap in order. |
 
 ## R03.1 — Numbering and sequence integrity
 
@@ -56,9 +150,35 @@ Focused verification passed. Isolated Edge checks with controlled responses cove
 | Needed by | Evidence or decision still required |
 |---|---|
 | R03.2–R04 migration compatibility | Verify legacy snapshots, custom numbers, nullable dates, previous tax/discount totals, frequency and item structures before defining migration and edit behavior. Avoid silent recalculation or destructive field removal. |
-| R03.3 historical PDFs | Agree how to serve missing legacy files, handle missing historical media and clean up after deletion. A regenerated file may differ from the original. |
+| R03.3B historical PDFs | Verify explicit admin reconstruction with legacy fixtures and available media. Check the warning and stored provenance in both languages. |
 | R03.3 database and file consistency | Verify private storage availability, permissions, failure recovery and cleanup. Demonstrate that a failed replacement leaves the prior data and PDF paired. |
 | R05 original assets | Locate the R01 originals, matched exports, exact fonts and weights, logos, TERANG signature, PARATAXIS tagline artwork and fixed document code. Verify availability and usage rights. Bundled fonts and fallback rendering in R00 do not establish a match. Flag missing assets before sign-off. |
 | R05.5–R06.8 preview performance | Establish representative device, network and document sizes and agree latency targets. Measure rendering, stale responses and memory on desktop and mobile. |
 
 R02 closed planning. See the [decision register](INVOICE_DECISIONS.md) for the approved outcomes.
+
+## R03.2 ? Concurrent updates and duplicate submissions
+
+Implemented on feature/invoice-refinement. Isolated PostgreSQL and browser checks passed. Development and production deployment pending.
+
+- DATA-01. PUT requires the loaded revision. A conditional increment locks the parent before replacing children. Stale edits return 409 STALE_INVOICE and the form keeps its draft. A timestamp can repeat within one millisecond. Existing rows start at revision zero.
+- DATA-02. POST requires a UUID submissionId per create form. Reuse it on retry. A transaction advisory lock serializes matching keys before allocation. A durable receipt binds the key to the admin, validated payload digest and invoice ID. Replay returns the current record. Changed input, another owner or deletion returns 409. Unique invoice numbers alone cannot identify retries. Receipts persist after deletion.
+- DATA-03. Existing ReadCommitted transactions retain server totals, allocation, nested writes and retirement. The revision and receipt roll back with their respective writes.
+- Applied 20261226010000_invoice_submission only to localhost terang_invoice_r031_test after checking migration status. Regenerate Prisma and deploy migration before enabling new clients and handlers together. Older clients lack required request fields.
+- scripts/invoice-concurrency.test.ts via tsx on isolated PostgreSQL passed parallel and sequential retries, different payload and separate intent, sequence counts, forced FK and nested text failures, competing edits, stale rejection, coherent children and totals, immutable number and deleted replay. Direct route calls with application sessions checked anonymous/editor denial and admin replay/stale handling. Test runs advance isolated sequences and leave receipts and retired numbers. TypeScript passed. Browser and network checks completed in R03.2B.
+- Manual QC on migrated copy only. Open one invoice in two tabs, save different lines and equipment in A then save B. Check 409, retained B fields and localized alert in each language. Reload and verify A and original number. Double-submit a create, drop its response after commit and retry in the same form. Confirm one invoice and one increment. Open a fresh form for a separate identical invoice. Reloading discards the in-memory key, so check history after an uncertain save before starting over.
+
+## R03.2B - Failure feedback and isolated browser QC
+
+- Create failures with uncertain outcomes now use the bilingual CMS alert. Retry unchanged in the mounted form and check invoice history before refreshing, reopening or creating another invoice. The key remains in memory only. Validation, access and conflict responses retain their labels.
+- Sent Ctrl+C to the verified TERANG Next dev and Prisma Studio consoles. Prisma Client 6.19.3 regenerated successfully. Dedicated loopback app on port 3192 and QC harness verified current_database() = terang_invoice_r031_test, public, port 5432 and 11 completed migrations before fixtures. Temporary admin sessions removed. QC server stopped during R03.2C. No migrations run.
+- Playwright with isolated Chrome and real PostgreSQL, 16 passed, 0 failed, 0 unverified. Four localized network/timeout checks (aborted requests and accelerated browser timeout), double submit, committed response loss (HTTP 201 and database read before discard), same-key retry, one invoice, one counter increment, fresh key and fresh number for the same digest. Two tabs verified first PUT 200, stale PUT 409, retained draft, bilingual conflict and persisted winner. Inv33 kept EQUIPMENT / Line Winner, Beam Winner and Rp 345,000. Fresh create Inv34. Both fixtures remain on the copy.
+- TypeScript and diff checks passed. Ready for separately approved R03.2C local migration with invoice writes paused and coordinated client/server refresh.
+
+## R03.2C - Local migration PASS
+
+- Reverified and terminated only QC parent 2696 and worker 16732. Both exited, port 3192 cleared and no other development sessions remained. Verified localhost:5432/terang_dev public. Fresh %LOCALAPPDATA%/TerangBackups/r032-20261226151859719.dump (68148 bytes) passed pg_restore listing and full extraction to NUL. Matching .json contains the baseline.
+- Prisma migrate deploy applied only 20261226010000_invoice_submission. All 11 current. Required integer revision defaults to zero. Empty InvoiceSubmission has four required text columns and primary key on key.
+- Full preexisting fields matched before and after deployment and after reads across 3 invoices, 7 sections, 12 items, 22 specs, zero retirements and both counters. Inv1 23030030, Inv2 70358974, INV/2026/0001 30000000. Generated client read history and all details at revision zero. TERANG 2 and PARATAXIS 2026 1 previewed Inv3 and INV/2026/0002 without advancing. Anonymous list, detail and preview returned 401.
+- Restart matching app and refresh tabs. Manually confirm admin history, edit values and both previews without saving. Submission ID lasts only while mounted. Check history before reopening after uncertain saves.
+- Production requires separate approval, verified backup, drained writes, migration and coordinated regenerated server and client rollout. For rollback pause writes, retain revision and receipts, reconcile uncertain saves and restore compatible handlers before resuming.

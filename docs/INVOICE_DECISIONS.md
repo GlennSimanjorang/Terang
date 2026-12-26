@@ -14,6 +14,7 @@
 | [DEC-08](INVOICE_REQUIREMENTS.md#dec-08--section-tabs-and-workspace) | Shared tabbed workspace | Refine the existing long form and responsive preview controls. |
 | [DEC-09](INVOICE_REQUIREMENTS.md#dec-09--grouped-equipment-editor) | Ordered category editing | Existing per-row category storage and grouped print output can inform the editor. |
 | [DEC-10](INVOICE_REQUIREMENTS.md#dec-10--unit-defaults-and-numeric-input) | Local defaults and consistent numeric entry | Decimal storage and existing money helpers provide a starting point. |
+| [DEC-11](INVOICE_REQUIREMENTS.md#dec-11--explicit-legacy-pdf-generation) | Approved Option C. An admin may reconstruct one legacy PDF after confirmation. | Original assets and the issued document may be unavailable. The saved reconstruction can differ from the original. |
 
 ## DEC-01 — Approved TERANG presentation
 
