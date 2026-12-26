@@ -380,7 +380,7 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
   const projectDateLabel = source.projectDate ? eventDate(toIso(source.projectDate), source.projectEndDate ? toIso(source.projectEndDate) : null) : null;
   const projectVenue = source.projectVenue?.trim() || null;
   const projectDetailParts = [projectVenue, projectDateLabel].filter(Boolean);
-  const projectDetail = projectDetailParts.length ? projectDetailParts.join(" ") : null;
+  const projectDetail = projectDetailParts.length ? projectDetailParts.join(isTerang ? " " : " / ") : null;
 
   const discountVal = toNum(source.discountAmount);
   const itemCount = source.sections.reduce((sum, sec) => sum + sec.items.length, 0);
@@ -422,7 +422,7 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
     discount: !isTerang && discountVal > 0 ? rupiah(discountVal) : null,
     // PPN feature is removed; never render a PPN/TAX row in preview or PDF.
     // Legacy invoices retain their stored `total` untouched.
-    vatLabel: !isTerang && source.vatBps != null ? `VAT ${source.vatBps / 100}%` : null,
+    vatLabel: !isTerang && source.vatBps != null ? `VAT ${(source.vatBps / 100).toString().replace(".", ",")}%` : null,
     tax: !isTerang && source.vatBps != null ? rupiah(toNum(source.taxAmount)) : null,
     total: isTerang ? amount(toNum(source.total)) : idr(toNum(source.total)),
     payment: {

@@ -92,7 +92,14 @@ test("model for the INV/2026/0003 PARATAXIS fixture", () => {
   assert.equal(m.payment.dueDate, "17/12/2026");
   assert.equal(m.itemCount, 5);
   assert.equal(m.sections[0].numberLabel, "01");
-  assert.equal(m.project.detail, "Fixture Hall 2 DES 2026");
+  assert.equal(m.project.detail, "Fixture Hall / 2 DES 2026");
+  const source = fixtureSource();
+  source.projectVenue = "MENARA ASTRA";
+  source.projectDate = new Date("2026-11-30T00:00:00Z");
+  source.projectEndDate = new Date("2026-12-02T00:00:00Z");
+  assert.equal(buildInvoicePdfModel(source).project.detail, "MENARA ASTRA / 30 NOV - 2 DES 2026");
+  assert.equal(buildInvoicePdfModel({ ...source, projectVenue: null }).project.detail, "30 NOV - 2 DES 2026");
+  assert.equal(buildInvoicePdfModel({ ...source, projectDate: null }).project.detail, "MENARA ASTRA");
   assert.equal(m.sections[0].rows[0].quantity, "");
   assert.equal(m.sections[0].rows[2].freq, "3");
   assert.equal(m.sections[0].rows[2].freqUnit, "Day");
@@ -201,4 +208,11 @@ test("DEC-07 date-only labels compress repeated months and years", () => {
   assert.equal(eventDate("2026-07-26", "2026-07-28"), "26 - 28 JUL 2026");
   assert.equal(eventDate("2026-11-30", "2026-12-02"), "30 NOV - 2 DES 2026");
   assert.equal(eventDate("2026-12-30", "2027-01-02"), "30 DES 2026 - 2 JAN 2027");
+});
+
+test("VAT uses an Indonesian decimal comma only in the presentation label", () => {
+  const source = fixtureSource({ templateKey: "parataxis" });
+  assert.equal(buildInvoicePdfModel({ ...source, vatBps: 250 }).vatLabel, "VAT 2,5%");
+  assert.equal(buildInvoicePdfModel({ ...source, vatBps: 125 }).vatLabel, "VAT 1,25%");
+  assert.equal(buildInvoicePdfModel({ ...source, vatBps: null }).vatLabel, null);
 });

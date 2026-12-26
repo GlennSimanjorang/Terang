@@ -543,7 +543,7 @@ function ParataxisPreview({
             )}
           </div>
           <div className="inv-doc-meta">
-            <div className="inv-doc-code">DOC / {model.docCode} / INV</div>
+            <div className="inv-doc-code">DOC / INV</div>
             <div className="inv-doc-number">NO. {model.number}</div>
             <div className="inv-doc-dates">DATE. {model.issueDate}</div>
           </div>
