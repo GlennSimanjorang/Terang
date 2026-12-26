@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isoToDate, MAX_MONEY, MAX_QUANTITY } from "@/lib/server/invoice-math";
 
-const isoDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Gunakan format YYYY-MM-DD.").refine((value) => {
+export const isoDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Gunakan format YYYY-MM-DD.").refine((value) => {
   try {
     isoToDate(value);
     return true;
@@ -43,10 +43,6 @@ const decimalNumber = (label: string) => z.number()
   .min(0.01, "Minimal 0,01.")
   .max(MAX_QUANTITY, `Maksimal ${MAX_QUANTITY}.`);
 
-const invoiceNumberSchema = z.string().trim()
-  .max(60, "Maksimal 60 karakter.")
-  .refine((value) => !/[\u0000-\u001F\u007F]/.test(value), "Nomor tidak boleh mengandung karakter kontrol.");
-
 const customerManualSchema = z.strictObject({
   name: z.string().trim().min(1, "Nama perusahaan / pelanggan wajib diisi.").max(160, "Maksimal 160 karakter."),
   contactName: z.string().trim().max(100, "Maksimal 100 karakter.").nullish(),
@@ -79,7 +75,6 @@ const specItemSchema = z.strictObject({
 
 export const invoiceInputSchema = z.strictObject({
   issuerId: z.string().trim().min(1, "Template wajib dipilih."),
-  number: z.union([z.literal(""), invoiceNumberSchema]).nullish(),
   customer: customerManualSchema,
   issueDate: isoDate,
   dueDate: optionalIsoDate,

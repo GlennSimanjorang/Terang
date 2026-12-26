@@ -1,15 +1,13 @@
+import { allocateInvoiceNumber, lockNumbering } from "@/lib/server/invoice-numbering";
 import { Prisma } from "@prisma/client";
 import { ApiError, notFound, validationError } from "@/lib/server/api";
 import { prisma } from "@/lib/server/db";
 import {
   dateToIso,
-  formatInvoiceNumber,
   invoiceTotals,
   isoToDate,
   lineAmount,
   moneyToNumber,
-  sequenceFromNumber,
-  todayIso,
 } from "@/lib/server/invoice-math";
 import { buildInvoicePdfModel, type InvoicePdfModel } from "@/lib/server/invoice-pdf-model";
 import type { InvoiceInput } from "@/lib/server/invoice-schemas";
@@ -17,8 +15,6 @@ import {
   inferTemplateKey,
   normalizeTemplateKey,
   TEMPLATE_THEME,
-  templateNumberStyle,
-  templateSequenceYear,
   type InvoiceTemplateKey,
 } from "@/lib/server/invoice-templates";
 import { paginationParams, singleQueryParam } from "@/lib/server/query";
@@ -69,7 +65,7 @@ export type InvoiceSummaryDto = {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
-  issuer: { id: string; name: string; docCode: string; templateKey: InvoiceTemplateKey };
+  issuer: { id: string; name: string; docCode: string; templateKey: InvoiceTemplateKey; numberPrefix: string };
   customer: {
     name: string;
     contactName: string | null;
@@ -80,7 +76,6 @@ export type InvoiceSummaryDto = {
 
 export type InvoiceDto = InvoiceSummaryDto & {
   issuer: InvoiceSummaryDto["issuer"] & {
-    numberPrefix: string;
     logoMediaId: string | null;
     signatureMediaId: string | null;
     footerMediaId: string | null;
@@ -116,7 +111,7 @@ export type InvoiceDto = InvoiceSummaryDto & {
 
 type SummaryRecord = Prisma.InvoiceGetPayload<{
   include: {
-    issuer: { select: { id: true; name: true; docCode: true; templateKey: true } };
+    issuer: { select: { id: true; name: true; docCode: true; templateKey: true; numberPrefix: true } };
     customer: { select: { name: true; contactName: true; address: true; phone: true } };
   };
 }>;
@@ -151,6 +146,7 @@ export function invoiceSummaryDto(record: SummaryRecord): InvoiceSummaryDto {
       id: record.issuer.id,
       name: record.issuer.name,
       docCode: record.issuer.docCode,
+      numberPrefix: record.issuer.numberPrefix,
       templateKey,
     },
     customer: {
@@ -168,7 +164,6 @@ export function invoiceDto(record: InvoiceRecord): InvoiceDto {
     ...summary,
     issuer: {
       ...summary.issuer,
-      numberPrefix: record.issuer.numberPrefix,
       logoMediaId: record.issuer.logoMediaId,
       signatureMediaId: record.issuer.signatureMediaId,
       footerMediaId: record.issuer.footerMediaId,
@@ -357,87 +352,13 @@ function buildSnapshot(
   };
 }
 
-async function allocateInvoiceNumber(
-  db: Prisma.TransactionClient,
-  issuer: InvoiceRecord["issuer"],
-  issueDateIso: string,
-  requestedNumber: string | null | undefined,
-): Promise<{ number: string; numberIsCustom: boolean }> {
-  const templateKey = inferTemplateKey(issuer);
-  const style = templateNumberStyle(templateKey);
-  const seqYear = templateSequenceYear(templateKey, issueDateIso);
-  const prefix = issuer.numberPrefix || TEMPLATE_THEME[templateKey].defaultPrefix;
-
-  await db.$executeRaw`
-    INSERT INTO "InvoiceSequence" ("issuerId", "year", "lastNumber")
-    VALUES (${issuer.id}, ${seqYear}, 0)
-    ON CONFLICT ("issuerId", "year") DO NOTHING
-  `;
-  const seqRows = await db.$queryRaw<Array<{ lastNumber: number }>>`
-    SELECT "lastNumber" FROM "InvoiceSequence"
-    WHERE "issuerId" = ${issuer.id} AND "year" = ${seqYear}
-    FOR UPDATE
-  `;
-  const lastNumber = seqRows[0].lastNumber;
-
-  const trimmed = requestedNumber?.trim() || "";
-  let number: string;
-  let numberIsCustom: boolean;
-  let nextLastNumber = lastNumber;
-
-  if (!trimmed) {
-    let candidate = lastNumber + 1;
-    while (true) {
-      const candidateNumber = formatInvoiceNumber(prefix, seqYear, candidate, style);
-      const taken = await db.invoice.findFirst({
-        where: { issuerId: issuer.id, number: candidateNumber },
-        select: { id: true },
-      });
-      if (!taken) {
-        number = candidateNumber;
-        nextLastNumber = candidate;
-        break;
-      }
-      candidate += 1;
-    }
-    numberIsCustom = false;
-  } else {
-    number = trimmed;
-    const taken = await db.invoice.findFirst({
-      where: { issuerId: issuer.id, number },
-      select: { id: true },
-    });
-    if (taken) {
-      throw new ApiError(409, "NUMBER_EXISTS", "Nomor invoice sudah digunakan.");
-    }
-    numberIsCustom = true;
-    const parsedSeq = sequenceFromNumber(number, prefix, seqYear, style);
-    if (parsedSeq !== null && parsedSeq > lastNumber) {
-      nextLastNumber = parsedSeq;
-    }
-  }
-
-  if (nextLastNumber !== lastNumber) {
-    await db.invoiceSequence.update({
-      where: { issuerId_year: { issuerId: issuer.id, year: seqYear } },
-      data: { lastNumber: nextLastNumber },
-    });
-  }
-
-  return { number, numberIsCustom };
-}
-
 export async function createInvoice(input: InvoiceInput, userId: string): Promise<InvoiceDto> {
   const record = await invoiceTransaction(async (db) => {
+    await lockNumbering(db, input.issuerId);
     const { issuer, bankAccount } = await resolveIssuerAndBank(db, input.issuerId);
     const templateKey = inferTemplateKey(issuer);
     const prepared = buildPreparedLinesAndTotals(input, templateKey);
-    const { number, numberIsCustom } = await allocateInvoiceNumber(
-      db,
-      issuer,
-      input.issueDate,
-      input.number,
-    );
+    const number = await allocateInvoiceNumber(db, issuer, input.issueDate);
     const issuedSnapshot = buildSnapshot(issuer, bankAccount, input.customer, {
       logoWidth: input.logoWidth ?? null,
       logoHeight: input.logoHeight ?? null,
@@ -456,7 +377,7 @@ export async function createInvoice(input: InvoiceInput, userId: string): Promis
           customerAddress: blankToNull(input.customer.address),
           customerPhone: blankToNull(input.customer.phone),
           number,
-          numberIsCustom,
+          numberIsCustom: false,
           status: "issued",
           issuedAt: new Date(),
           issuedSnapshot,
@@ -582,8 +503,7 @@ export async function deleteInvoice(id: string): Promise<void> {
   await invoiceTransaction(async (db) => {
     const existing = await db.invoice.findUnique({ where: { id }, select: { id: true } });
     if (!existing) notFound("Invoice tidak ditemukan.");
-    // Deleting an invoice intentionally does NOT decrement InvoiceSequence,
-    // so deleted invoice numbers are never reused automatically.
+    // The retention trigger records the number atomically with deletion.
     await db.invoice.delete({ where: { id } });
   });
 }
@@ -596,31 +516,6 @@ export async function getInvoiceRecord(id: string): Promise<InvoiceRecord> {
 
 export async function getInvoice(id: string): Promise<InvoiceDto> {
   return invoiceDto(await getInvoiceRecord(id));
-}
-
-export async function getNextInvoiceNumberPreview(issuerId: string, issueDateIso: string = todayIso()): Promise<string> {
-  const issuer = await prisma.issuer.findUnique({
-    where: { id: issuerId },
-    select: { id: true, name: true, docCode: true, templateKey: true, numberPrefix: true },
-  });
-  if (!issuer) notFound("Template penerbit tidak ditemukan.");
-  const templateKey = inferTemplateKey(issuer);
-  const style = templateNumberStyle(templateKey);
-  const seqYear = templateSequenceYear(templateKey, issueDateIso);
-  const prefix = issuer.numberPrefix || TEMPLATE_THEME[templateKey].defaultPrefix;
-  const seq = await prisma.invoiceSequence.findUnique({
-    where: { issuerId_year: { issuerId: issuer.id, year: seqYear } },
-  });
-  let candidate = (seq?.lastNumber ?? 0) + 1;
-  while (true) {
-    const number = formatInvoiceNumber(prefix, seqYear, candidate, style);
-    const taken = await prisma.invoice.findFirst({
-      where: { issuerId: issuer.id, number },
-      select: { id: true },
-    });
-    if (!taken) return number;
-    candidate += 1;
-  }
 }
 
 export async function listInvoices(params: URLSearchParams) {
@@ -662,7 +557,7 @@ export async function listInvoices(params: URLSearchParams) {
     prisma.invoice.findMany({
       where,
       include: {
-        issuer: { select: { id: true, name: true, docCode: true, templateKey: true } },
+        issuer: { select: { id: true, name: true, docCode: true, templateKey: true, numberPrefix: true } },
         customer: { select: { name: true, contactName: true, address: true, phone: true } },
       },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],

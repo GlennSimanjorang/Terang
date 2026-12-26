@@ -1,3 +1,4 @@
+import { changeNumbering } from "@/lib/server/invoice-numbering";
 import { notFound, ok, parseJson, validate, withApi } from "@/lib/server/api";
 import { requireRole } from "@/lib/server/auth";
 import { prisma } from "@/lib/server/db";
@@ -24,6 +25,7 @@ export const PUT = withApi<Context>(async (request, context) => {
   const { id } = await context.params;
   const body = validate(issuerSettingsUpdateSchema, await parseJson(request));
   const row = await prisma.$transaction(async (db) => {
+    if (body.numbering) await changeNumbering(db, id, body.numbering);
     const existing = await db.issuer.findUnique({
       where: { id },
       include: { bankAccounts: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },

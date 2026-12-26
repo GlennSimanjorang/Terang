@@ -15,6 +15,12 @@
 | [DEC-09](INVOICE_REQUIREMENTS.md#dec-09--grouped-equipment-editor) | Ordered category editing | Existing per-row category storage and grouped print output can inform the editor. |
 | [DEC-10](INVOICE_REQUIREMENTS.md#dec-10--unit-defaults-and-numeric-input) | Local defaults and consistent numeric entry | Decimal storage and existing money helpers provide a starting point. |
 
+## DEC-01 — Approved TERANG presentation
+
+Display the sequence in square brackets after the configured prefix. Canonical `Inv3` appears as `Inv[3]` in Settings, create, edit, history, detail, preview and generated PDF. Preserve existing brackets and legacy references. PARATAXIS keeps its year format. Storage, allocation, uniqueness and deleted-number protection continue to use the canonical value.
+
+Before template selection, show “Pilih template terlebih dahulu” or “Select a template first”. Request a provisional number only after selection. Keep the field read-only and ignore outdated responses.
+
 ## Technical options requiring evaluation
 
 These proposals carry no implementation approval. See [open dependencies](INVOICE_PROGRESS.md#open-dependencies) for the evidence needed before choosing.

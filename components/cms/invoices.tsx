@@ -14,6 +14,7 @@ import { Icon, moduleIcons } from "./icons";
 import { InvoiceForm, type InvoiceDto, type InvoiceSummaryDto } from "./invoice-form";
 import { InvoiceNavTabs } from "./invoice-masters";
 import { InvoicePreview } from "./invoice-preview";
+import { displayInvoiceNumber } from "@/lib/server/invoice-pdf-model";
 import { TableSkeleton } from "./skeleton";
 import { LoadError, NoResults, WorkspaceState, retryableLoad } from "./workspace-state";
 import { formatDateIdLong, formatRupiah } from "@/lib/server/invoice-format";
@@ -65,6 +66,10 @@ export function InvoiceList({ create, id, startEditing = false }: { create: bool
   );
 }
 
+function historyNumber(inv: InvoiceSummaryDto) {
+  return inv.number && displayInvoiceNumber(inv.templateKey, inv.number, inv.issuer.numberPrefix);
+}
+
 function InvoiceTable() {
   const { t } = useLanguage();
   const notify = useToast();
@@ -113,7 +118,7 @@ function InvoiceTable() {
       ),
       label: t("Hapus Invoice", "Delete Invoice"),
       pendingLabel: t("Menghapus…", "Deleting…"),
-      record: { name: inv.number ?? inv.projectName },
+      record: { name: historyNumber(inv) ?? inv.projectName },
     }, async () => {
       await api(`admin/invoices/${encodeURIComponent(inv.id)}`, "DELETE");
       notify(t("Invoice dihapus.", "Invoice deleted."));
@@ -185,7 +190,7 @@ function InvoiceTable() {
                 <tr key={inv.id}>
                   <td data-label={t("Nomor", "Number")}>
                     <Link href={`/cms/invoices?id=${encodeURIComponent(inv.id)}`} className="cms-invoice-link">
-                      {inv.number ?? t("Belum bernomor", "Unnumbered")}
+                      {historyNumber(inv) ?? t("Belum bernomor", "Unnumbered")}
                     </Link>
                   </td>
                   <td data-label={t("Template", "Template")}>
@@ -279,7 +284,7 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
       ),
       label: t("Hapus Invoice", "Delete Invoice"),
       pendingLabel: t("Menghapus…", "Deleting…"),
-      record: { name: invoice.number ?? invoice.projectName },
+      record: { name: invoice.number ? invoice.preview.number : invoice.projectName },
     }, async () => {
       await api(`admin/invoices/${encodeURIComponent(invoice.id)}`, "DELETE");
       notify(t("Invoice dihapus.", "Invoice deleted."));
@@ -315,7 +320,7 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
               <Icon path={backIcon} size={16} />
               <span>{t("Kembali", "Back")}</span>
             </Link>
-            <h2>{invoice.number ?? t("Invoice", "Invoice")}</h2>
+            <h2>{invoice.number ? invoice.preview.number : t("Invoice", "Invoice")}</h2>
             <span
               className="cms-invoice-template-pill"
               style={{

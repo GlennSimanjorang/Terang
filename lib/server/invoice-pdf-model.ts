@@ -12,6 +12,16 @@ export const TERANG_DEFAULT_PAPER = "#FFFFFF";
 
 export type InvoicePdfTemplateKey = "terang" | "parataxis";
 
+// Keep canonical identifiers intact. Older records may have a different
+// prefix, a custom reference, or brackets already supplied by the issuer.
+export function displayInvoiceNumber(template: InvoicePdfTemplateKey, number: string, prefix?: string): string {
+  if (template !== "terang" || number.includes("[") || number.includes("]")) return number;
+  const stem = prefix && number.startsWith(prefix) && /^\d+$/.test(number.slice(prefix.length))
+    ? prefix
+    : number.match(/^([A-Za-z0-9_-]*?\D)\d+$/)?.[1];
+  return stem ? `${stem}[${number.slice(stem.length)}]` : number;
+}
+
 export type InvoicePdfSpecGroup = {
   category: string;
   rows: Array<{
@@ -148,6 +158,7 @@ export type PdfSource = {
   issuedSnapshot: unknown;
   issuer: {
     templateKey?: string | null;
+    numberPrefix?: string;
     name: string;
     ownerName?: string | null;
     address?: string | null;
@@ -359,7 +370,7 @@ export function buildInvoicePdfModel(source: PdfSource): InvoicePdfModel {
   return {
     templateKey,
     docCode,
-    number: source.number?.trim() || "DRAFT",
+    number: displayInvoiceNumber(templateKey, source.number?.trim() || "DRAFT", source.issuer.numberPrefix),
     issueDate: dateShort(issueIso),
     issueDateLong: dateLong(issueIso),
     issueDateFooter: dateFooter(issueIso),

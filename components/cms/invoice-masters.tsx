@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { formatInvoiceNumber } from "@/lib/server/invoice-math";
+import { displayInvoiceNumber } from "@/lib/server/invoice-pdf-model";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   api,
@@ -50,7 +52,7 @@ export type IssuerDto = {
   } | null;
 };
 
-type SequenceDto = { year: number; lastNumber: number; nextNumber: number };
+type SequenceDto = { numberPrefix: string; year: number; lastNumber: number; nextNumber: number };
 
 export function InvoiceNavTabs({ active }: { active: "invoices" | "settings" }) {
   const { t } = useLanguage();
@@ -132,7 +134,9 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
   const { t } = useLanguage();
   const notify = useToast();
   const isTerang = issuer.templateKey === "terang";
-  const seqYear = isTerang ? 0 : new Date().getFullYear();
+  const [baseline, setBaseline] = useState<SequenceDto>();
+  const [numberRevision, setNumberRevision] = useState(0);
+  const [lookupFailed, setLookupFailed] = useState(false);
 
   const [name, setName] = useState(issuer.name);
   const [ownerName, setOwnerName] = useState(issuer.ownerName ?? "");
@@ -150,31 +154,39 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
   const [accountName, setAccountName] = useState(issuer.bankAccount?.accountName ?? "");
   const [numberPrefix, setNumberPrefix] = useState(issuer.numberPrefix);
   const [defaultTermsDays, setDefaultTermsDays] = useState(String(issuer.defaultTermsDays));
-  const [nextNumber, setNextNumber] = useState("1");
+  const [nextNumber, setNextNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
 
   useEffect(() => {
     const controller = new AbortController();
-    void api<SequenceDto[]>(`admin/issuers/${encodeURIComponent(issuer.id)}/sequence`, "GET", undefined, controller.signal)
-      .then((res) => {
+    void api<SequenceDto>(`admin/invoices/next-number?issuerId=${encodeURIComponent(issuer.id)}`, "GET", undefined, controller.signal)
+      .then(({ data }) => {
         if (controller.signal.aborted) return;
-        const match = res.data.find((s) => s.year === seqYear);
-        setNextNumber(String(match?.nextNumber ?? 1));
+        setBaseline(data);
+        setNumberPrefix(data.numberPrefix);
+        setNextNumber(String(data.nextNumber));
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!controller.signal.aborted) setLookupFailed(true);
+      });
     return () => controller.abort();
-  }, [issuer.id, seqYear]);
+  }, [issuer.id, numberRevision]);
 
-  const previewNumber = isTerang
-    ? `${numberPrefix.trim() || "Inv"}${nextNumber || "1"}`
-    : `${numberPrefix.trim() || "INV"}/${seqYear}/${String(Math.max(1, Number(nextNumber) || 1)).padStart(4, "0")}`;
+  const previewNumber = baseline && Number.isSafeInteger(Number(nextNumber)) && Number(nextNumber) >= 1 && numberPrefix.trim()
+    ? displayInvoiceNumber(
+        issuer.templateKey,
+        formatInvoiceNumber(numberPrefix.trim(), baseline.year, Number(nextNumber), issuer.numberStyle),
+        numberPrefix.trim(),
+      )
+    : "—";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(undefined);
     try {
+      const numberingChanged = baseline && (numberPrefix.trim() !== baseline.numberPrefix || Number(nextNumber) !== baseline.nextNumber);
       const hasBank = bankName.trim() || accountNumber.trim() || accountName.trim();
       await api(`admin/issuers/${encodeURIComponent(issuer.id)}`, "PUT", {
         name: name.trim(),
@@ -188,7 +200,15 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
         contactEmail: contactEmail.trim() || null,
         signatoryName: signatoryName.trim() || null,
         signatoryCity: signatoryCity.trim() || null,
-        numberPrefix: numberPrefix.trim(),
+        ...(baseline && numberingChanged
+          ? { numbering: {
+              year: baseline.year,
+              expectedLastNumber: baseline.lastNumber,
+              expectedPrefix: baseline.numberPrefix,
+              numberPrefix: numberPrefix.trim(),
+              nextNumber: Number(nextNumber),
+            } }
+          : {}),
         defaultTermsDays: Number(defaultTermsDays),
         ...(hasBank
           ? {
@@ -200,14 +220,11 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
             }
           : {}),
       });
-      const parsedNext = Number(nextNumber);
-      if (Number.isInteger(parsedNext) && parsedNext >= 1) {
-        await api(`admin/issuers/${encodeURIComponent(issuer.id)}/sequence`, "PUT", {
-          year: seqYear,
-          nextNumber: parsedNext,
-        });
-      }
       notify(t(`Pengaturan ${isTerang ? "TERANG" : "PARATAXIS"} disimpan.`, `${isTerang ? "TERANG" : "PARATAXIS"} settings saved.`));
+      if (numberingChanged) {
+        setBaseline(undefined);
+        setNumberRevision((value) => value + 1);
+      }
       onSaved();
     } catch (reason) {
       setError(reason);
@@ -326,11 +343,11 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
         <div className="cms-dialog-grid-3">
           <label className="cms-field">
             <span>{t("Prefiks *", "Prefix *")}</span>
-            <input required maxLength={16} value={numberPrefix} onChange={(e) => setNumberPrefix(e.target.value)} />
+            <input disabled={!baseline} required maxLength={16} value={numberPrefix} onChange={(e) => setNumberPrefix(e.target.value)} />
           </label>
           <label className="cms-field">
             <span>{t("Nomor Berikutnya", "Next Number")}</span>
-            <input type="number" min={1} max={999999999} required value={nextNumber} onChange={(e) => setNextNumber(e.target.value)} />
+            <input disabled={!baseline} type="number" min={1} max={999999999} required value={nextNumber} onChange={(e) => setNextNumber(e.target.value)} />
           </label>
           <label className="cms-field">
             <span>{t("Termin Default (Hari)", "Default Terms (Days)")}</span>
@@ -338,6 +355,7 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
           </label>
         </div>
         <small className="cms-field-hint">
+          {lookupFailed && <span role="alert">{t("Nomor gagal dimuat. Muat ulang halaman.", "Number unavailable. Reload the page.")}</span>}
           {t("Contoh nomor berikutnya:", "Next number preview:")} <strong>{previewNumber}</strong>
         </small>
       </fieldset>

@@ -290,6 +290,14 @@ model Customer {
   @@index([name])
 }
 
+/// Filled by the invoice_number_retention trigger on hard deletion.
+model RetiredInvoiceNumber {
+  issuerId String
+  number   String
+
+  @@id([issuerId, number])
+}
+
 model InvoiceSequence {
   issuerId   String
   year       Int

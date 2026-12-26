@@ -45,6 +45,7 @@ import * as adminBankAccountsId from "@/app/api/v1/admin/bank-accounts/[id]/rout
 import * as adminCustomers from "@/app/api/v1/admin/customers/route";
 import * as adminCustomersId from "@/app/api/v1/admin/customers/[id]/route";
 import * as adminInvoices from "@/app/api/v1/admin/invoices/route";
+import * as adminNextNumber from "@/app/api/v1/admin/invoices/next-number/route";
 import * as adminInvoicesId from "@/app/api/v1/admin/invoices/[id]/route";
 import * as adminInvoicesIdIssue from "@/app/api/v1/admin/invoices/[id]/issue/route";
 import * as adminInvoicesIdPay from "@/app/api/v1/admin/invoices/[id]/pay/route";
@@ -94,6 +95,7 @@ const routes: [RegExp, object][] = [
   [/^admin\/customers$/, adminCustomers],
   [/^admin\/customers\/([^/]+)$/, adminCustomersId],
   [/^admin\/invoices$/, adminInvoices],
+  [/^admin\/invoices\/next-number$/, adminNextNumber],
   [/^admin\/invoices\/([^/]+)$/, adminInvoicesId],
   [/^admin\/invoices\/([^/]+)\/issue$/, adminInvoicesIdIssue],
   [/^admin\/invoices\/([^/]+)\/pay$/, adminInvoicesIdPay],

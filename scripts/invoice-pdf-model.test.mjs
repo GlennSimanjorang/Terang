@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildInvoicePdfModel } from "../lib/server/invoice-pdf-model.ts";
+import { buildInvoicePdfModel, displayInvoiceNumber } from "../lib/server/invoice-pdf-model.ts";
+
+test("TERANG brackets only the sequence and keeps canonical and legacy references intact", () => {
+  for (const [number, prefix, expected] of [
+    ["Inv3", "Inv", "Inv[3]"],
+    ["TRG-003", "TRG-", "TRG-[003]"],
+    ["A123", "A1", "A1[23]"],
+    ["Inv112", "NEW", "Inv[112]"],
+    ["Inv[3]", "Inv", "Inv[3]"],
+    ["INV/2025/0001", "Inv", "INV/2025/0001"],
+    ["CUSTOM", "Inv", "CUSTOM"],
+  ]) {
+    const source = fixtureSource({ templateKey: "terang", number });
+    source.issuer.numberPrefix = prefix;
+    assert.equal(buildInvoicePdfModel(source).number, expected);
+    assert.equal(displayInvoiceNumber("terang", expected, prefix), expected);
+    assert.equal(displayInvoiceNumber("parataxis", number, prefix), number);
+    assert.equal(source.number, number);
+  }
+});
 
 function fixtureSource({
   number = "INV/2026/0003",
@@ -103,6 +122,7 @@ test("TERANG template uses fixed blue/white palette and groups specs by category
     }),
   );
   assert.equal(m.templateKey, "terang");
+  assert.equal(m.number, "Inv[112]");
   assert.equal(m.issuer.accentColor, "#0070C0");
   assert.equal(m.issuer.paperColor, "#FFFFFF");
   assert.equal(m.total, "17.250.000");

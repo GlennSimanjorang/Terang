@@ -39,7 +39,7 @@ export type InvoiceSummaryDto = {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
-  issuer: { id: string; name: string; docCode: string; templateKey: InvoiceTemplateKey };
+  issuer: { id: string; name: string; docCode: string; templateKey: InvoiceTemplateKey; numberPrefix: string };
   customer: {
     name: string;
     contactName: string | null;
@@ -50,7 +50,6 @@ export type InvoiceSummaryDto = {
 
 export type InvoiceDto = InvoiceSummaryDto & {
   issuer: InvoiceSummaryDto["issuer"] & {
-    numberPrefix: string;
     logoMediaId: string | null;
     signatureMediaId: string | null;
     footerMediaId: string | null;
@@ -218,10 +217,15 @@ export function InvoiceForm({
 
   const [mobilePane, setMobilePane] = useState<"form" | "preview">("form");
   const [issuers, setIssuers] = useState<IssuerDto[]>([]);
-  const [issuerId, setIssuerId] = useState(invoice?.issuerId ?? "");
-  const [invoiceNumber, setInvoiceNumber] = useState(invoice?.number ?? "");
-  const [numberPreview, setNumberPreview] = useState<string>("");
+  const [createTemplate, setCreateTemplate] = useState<InvoiceTemplateKey>("terang");
+  const templateKey = invoice?.templateKey ?? createTemplate;
+  const selectedIssuer = issuers.find((issuer) =>
+    invoice ? issuer.id === invoice.issuerId : issuer.templateKey === templateKey,
+  );
+  const issuerId = invoice?.issuerId ?? selectedIssuer?.id ?? "";
+  const [lookup, setLookup] = useState<{ issuerId: string; issueDate: string; number: string | null; numberPrefix?: string }>();
   const [issueDate, setIssueDate] = useState(invoice?.issueDate ?? todayIso());
+  const numberPreview = lookup?.issuerId === issuerId && lookup.issueDate === issueDate ? lookup.number : undefined;
   const [dueDate, setDueDate] = useState(invoice?.dueDate ?? "");
 
   const [customerName, setCustomerName] = useState(invoice?.customer.name ?? "");
@@ -273,8 +277,7 @@ export function InvoiceForm({
   const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
   const [undo, setUndo] = useState<UndoEntry | null>(null);
   const snapshot = JSON.stringify({
-    issuerId,
-    invoiceNumber,
+    templateKey,
     issueDate,
     dueDate,
     customerName,
@@ -321,27 +324,31 @@ export function InvoiceForm({
   useEffect(() => {
     if (invoice || !issuerId) return;
     const controller = new AbortController();
-    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(issueDate) ? issueDate : todayIso();
-    void api<{ number: string }>(
-      `admin/invoices/next-number?issuerId=${encodeURIComponent(issuerId)}&issueDate=${encodeURIComponent(safeDate)}`,
+    setLookup(undefined);
+    if (!issueDate) {
+      setLookup({ issuerId, issueDate, number: null });
+      return;
+    }
+    void api<{ number: string; numberPrefix: string }>(
+      `admin/invoices/next-number?issuerId=${encodeURIComponent(issuerId)}&issueDate=${encodeURIComponent(issueDate)}`,
       "GET",
       undefined,
       controller.signal,
     )
       .then((res) => {
-        if (!controller.signal.aborted) setNumberPreview(res.data.number);
+        if (!controller.signal.aborted) setLookup({ issuerId, issueDate, number: res.data.number, numberPrefix: res.data.numberPrefix });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!controller.signal.aborted) setLookup({ issuerId, issueDate, number: null });
+      });
     return () => controller.abort();
   }, [invoice, issuerId, issueDate]);
 
-  const selectedIssuer = issuers.find((i) => i.id === issuerId);
-  const templateKey: InvoiceTemplateKey = invoice?.templateKey ?? selectedIssuer?.templateKey ?? "terang";
   const isTerang = templateKey === "terang";
 
   function handleSelectTemplate(nextIssuer: IssuerDto) {
     if (invoice) return; // Template locked on edit
-    setIssuerId(nextIssuer.id);
+    setCreateTemplate(nextIssuer.templateKey);
   }
 
   function handleIssueDateChange(nextDate: string) {
@@ -384,7 +391,7 @@ export function InvoiceForm({
   const safeProjDate = projectDate.trim() ? safeIso(projectDate.trim(), "") || null : null;
 
   const previewModel = buildInvoicePdfModel({
-    number: invoice ? (invoice.number ?? "—") : (invoiceNumber.trim() || numberPreview || "AUTO"),
+    number: (invoice ? invoice.number : numberPreview) ?? "—",
     issueDate: safeIssue,
     dueDate: dueDate.trim() ? safeIso(dueDate, safeIssue) : null,
     customerName: customerName.trim() || t("Nama Pelanggan", "Customer Name"),
@@ -435,6 +442,7 @@ export function InvoiceForm({
       : null,
     issuer: {
       templateKey,
+      numberPrefix: invoice?.issuer.numberPrefix ?? lookup?.numberPrefix,
       name: selectedIssuer?.name ?? (isTerang ? "TERANG" : "PARATAXIS"),
       ownerName: selectedIssuer?.ownerName ?? null,
       address: selectedIssuer?.address ?? null,
@@ -638,7 +646,6 @@ export function InvoiceForm({
     try {
       const payload = {
         issuerId,
-        ...(!invoice && invoiceNumber.trim() ? { number: invoiceNumber.trim() } : {}),
         customer: {
           name: customerName.trim(),
           contactName: customerPic.trim() || null,
@@ -725,8 +732,13 @@ export function InvoiceForm({
               </p>
             ) : (
               <>
-                {!invoice && !issuerId && (
-                  <p className="cms-field-hint">{t("Pilih TERANG atau PARATAXIS untuk memulai.", "Choose TERANG or PARATAXIS to get started.")}</p>
+                {!invoice && (
+                  <p className="cms-field-hint">
+                    {t(
+                      "TERANG dipilih secara otomatis. Anda dapat mengganti template sebelum menyimpan.",
+                      "TERANG is selected by default. You can switch templates before saving.",
+                    )}
+                  </p>
                 )}
                 <div
                   id={`${formId}-issuerId`}
@@ -783,17 +795,18 @@ export function InvoiceForm({
                 <span>{t("Nomor Invoice", "Invoice Number")}</span>
                 <input
                   id={`${formId}-number`}
-                  maxLength={60}
-                  value={invoice ? (invoice.number ?? "") : invoiceNumber}
-                  readOnly={Boolean(invoice)}
-                  disabled={Boolean(invoice)}
-                  placeholder={numberPreview || (isTerang ? "Inv112" : "INV/2026/0001")}
-                  aria-invalid={fieldErrors.has("number") || undefined}
-                  onChange={(e) => setInvoiceNumber(e.target.value)}
+                  value={invoice || numberPreview ? previewModel.number : ""}
+                  readOnly
+                  placeholder={!issuerId ? t("Memuat template…", "Loading templates…") : undefined}
+                  aria-busy={!invoice && Boolean(issuerId) && numberPreview === undefined}
                 />
-                {!invoice && (
-                  <small className="cms-field-hint">
-                    {t("Kosongkan untuk otomatis:", "Leave blank for auto:")} <strong>{numberPreview || "…"}</strong>
+                {!invoice && issuerId && (
+                  <small role="status" className="cms-field-hint">
+                    {numberPreview === null
+                      ? t("Nomor gagal dimuat. Muat ulang halaman.", "Number unavailable. Reload the page.")
+                      : numberPreview
+                        ? t("Nomor sementara hingga disimpan.", "Provisional until saved.")
+                        : t("Memuat nomor…", "Loading number…")}
                   </small>
                 )}
                 {fieldErrors.get("number") && (

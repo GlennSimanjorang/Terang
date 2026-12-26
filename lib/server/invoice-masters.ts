@@ -14,6 +14,14 @@ export const issuerSettingsBankSchema = z.strictObject({
   accountName: z.string().trim().min(1, "Nama pemilik rekening wajib diisi.").max(100, "Maksimal 100 karakter."),
 });
 
+export const sequenceUpdateSchema = z.strictObject({
+  expectedPrefix: z.string(),
+  expectedLastNumber: z.number().int().nonnegative(),
+  numberPrefix: z.string().trim().regex(prefixPattern, "Gunakan 1-16 huruf, angka, - atau _."),
+  year: z.number().int("Gunakan bilangan bulat.").min(0, "Minimal 0.").max(2100, "Maksimal 2100."),
+  nextNumber: z.number().int("Gunakan bilangan bulat.").min(1, "Minimal 1.").max(999_999_999, "Terlalu besar."),
+});
+
 // Only user-editable invoice settings per refinement v2 §3.8.
 // Design, layout, logo, colors, signature image, terms text, and issuer count are fixed.
 export const issuerSettingsUpdateSchema = z.strictObject({
@@ -28,14 +36,9 @@ export const issuerSettingsUpdateSchema = z.strictObject({
   contactEmail: optionalEmail,
   signatoryName: z.string().trim().max(120, "Maksimal 120 karakter.").nullish(),
   signatoryCity: z.string().trim().max(80, "Maksimal 80 karakter.").nullish(),
-  numberPrefix: z.string().trim().regex(prefixPattern, "Gunakan 1-16 huruf, angka, - atau _.").optional(),
+  numbering: sequenceUpdateSchema.optional(),
   defaultTermsDays: z.number().int("Gunakan bilangan bulat.").min(0, "Minimal 0.").max(365, "Maksimal 365.").optional(),
   bankAccount: issuerSettingsBankSchema.optional(),
-});
-
-export const sequenceUpdateSchema = z.strictObject({
-  year: z.number().int("Gunakan bilangan bulat.").min(0, "Minimal 0.").max(2100, "Maksimal 2100."),
-  nextNumber: z.number().int("Gunakan bilangan bulat.").min(1, "Minimal 1.").max(999_999_999, "Terlalu besar."),
 });
 
 type IssuerSettingsWrite = z.infer<typeof issuerSettingsUpdateSchema>;
@@ -55,7 +58,6 @@ export function issuerSettingsData(body: IssuerSettingsWrite) {
     contactEmail: blankToNull(body.contactEmail),
     signatoryName: blankToNull(body.signatoryName),
     signatoryCity: blankToNull(body.signatoryCity),
-    numberPrefix: body.numberPrefix,
     defaultTermsDays: body.defaultTermsDays,
   };
 }
