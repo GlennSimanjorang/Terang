@@ -85,7 +85,7 @@ Inherit unit and applicable frequency unit from the preceding item in the same s
 
 ## Visual acceptance against originals
 
-Use the corresponding original design for each template. Verify logo size and position, typography, hierarchy, metadata, margins, tables, page flow and footer at matching scale. The owner accepted the existing substitute fonts for R05A. Original licensed fonts and official registered-mark artwork are deferred improvements. Distribution of the current PARATAXIS logo and tagline crops requires separate authorization before release. Never invent brand assets or silently substitute fonts.
+Use the corresponding original design for each template. Verify logo size and position, typography, hierarchy, metadata, margins, tables, page flow and footer at matching scale. The owner accepted the existing substitute fonts for R05A. Original licensed fonts and official registered-mark artwork are deferred improvements. The owner authorized both current PARATAXIS production crops for repository inclusion and deployment at R07.0. Never invent brand assets or silently substitute fonts.
 
 - **TERANG** — Match invoice and payment layout, automatic signature, grouped equipment, footer and Terms & Conditions. Remove unnecessary page breaks and check continuation pages for overlap.
 - **PARATAXIS** — Match background, title, total block, payment instructions, tagline artwork and footer. Separate quantity and unit columns. Render each mode and optional VAT percentage and amount. Omit signature.
@@ -93,3 +93,36 @@ Use the corresponding original design for each template. Verify logo size and po
 ## Scope boundaries
 
 Exclude a dynamic template builder, customer database, equipment inventory, payment tracking, invoice analytics, mixed pricing, manual cell merging, PDF version history, Excel import, native mobile app, database autosave and full CMS redesign. Defer nonessential improvements until after release.
+
+
+## R05C bounded owner amendment
+
+R05A passed 30/30. R05B accepted at 24/25 with an exception for scroll and highlight without explicit validation text. TERANG supersedes hidden notes with optional numbered Invoice.notes entries and adds a blue billing summary and content-aware spacing. Retain actual PDF preview. R05C owner-approved at 20/20. R05 complete. Mobile collapse removal and section deletion passed R06 owner acceptance. The owner authorized both current PARATAXIS production crops for repository inclusion and deployment at R07.0.
+
+**R05 complete and owner-approved.** R05A 30/30, R05B 24/25, R05C 20/20. Combined 74/75 passed, one accepted exception, zero pending. The owner accepted scrolling to and highlighting the missing required field without explicit validation text.
+
+The approved R06 usability backlog is complete. See [owner results](R06_EXECUTION_REPORT.md#owner-acceptance).
+
+## R06.1 - Workspace and navigation
+
+Use 58% of the desktop split for the form and 42% for the live PDF. Keep the header, section navigation and actions visible while the editor scrolls. On mobile, switch between Form and Preview PDF, preserving the active section and all draft values. Keep enlargement on desktop.
+
+Both templates start with Informasi and Rincian Tagihan and end in read-only Review. TERANG includes Equipment before Review. Place optional Keterangan immediately below Grand Total. Previous, Next and direct navigation remain available with incomplete data. Show progress after interaction, ignoring empty optional fields. Save only from Review. Reveal the first invalid field in its section, scroll, highlight and focus it. Confirm discard through the CMS dialog. Drafts stay local until explicit submission.
+
+## Approved R06 workspace refinements
+
+New quantities and applicable frequencies start at 1. Inherit only units from the last row of the same section or equipment group. Use Unit and Day for the first row. Decimal text accepts comma and point with at most two fractional digits. Arrow keys change values by one. Keep whole-IDR pricing and approved VAT rules.
+
+Confirm deletion of populated billing sections and populated equipment categories. Preserve the last required billing section. Map ordered equipment groups onto the existing specification rows. Keep optional TERANG Keterangan below Grand Total with the approved defaults, 1,000-character normalized limit and CMS confirmation before reset. Preserve PARATAXIS free text. History actions, detail metadata and issuer settings must fit narrow screens.
+
+## R06 owner closeout
+
+**R06 COMPLETE — OWNER APPROVED**
+
+Consolidated manual owner acceptance is complete. R06.1 Workspace & Navigation 10/10 PASS, R06.2 Numeric Input 8/8 PASS, R06.3 Billing & Equipment 10/10 PASS, R06.4 Keterangan 7/7 PASS, R06.5 Responsive & Polish 10/10 PASS, Integration Smoke Check 5/5 PASS. **50/50 PASS, 0 FAIL, 0 PENDING.** The owner verified full CMS navigation and physical mobile keyboard behavior. The earlier 23/23 automated checks are counted separately.
+
+The owner found the module more comfortable to use and approved all agreed functional and usability requirements. Overall aesthetics could improve. Record visual refinement as a non-blocking future backlog candidate outside the approved scope.
+
+Exact source equivalence before the R06.1 encoding incident remains unproven. Targeted functional recovery checks and owner acceptance passed. The owner authorized both current PARATAXIS production crops for repository inclusion and deployment at R07.0.
+
+Open gates: R07 final regression, production deployment readiness, Docker private PDF volume persistence and permissions, private PDF routing and build tracing verification, paired database and private PDF storage backup readiness, and R08 client approval and release.

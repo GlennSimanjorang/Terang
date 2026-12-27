@@ -30,3 +30,34 @@ These proposals carry no implementation approval. See [open dependencies](INVOIC
 - Evaluate request deduplication and edit revision checks to protect parent totals and child rows.
 - Evaluate private staged PDF writes with a guarded reference switch and failure cleanup. Assess recovery when either storage system fails. Any temporary staging must respect the single-final-file requirement.
 - Evaluate an authenticated draft PDF response and browser PDF viewer against mobile performance and original typography. Preserve the existing renderer and reusable CMS controls wherever practical.
+
+
+## R05C bounded owner amendment
+
+R05A passed 30/30. R05B accepted at 24/25 with an exception for scroll and highlight without explicit validation text. TERANG supersedes hidden notes with optional numbered Invoice.notes entries and adds a blue billing summary and content-aware spacing. Retain actual PDF preview. R05C owner-approved at 20/20. R05 complete. Mobile collapse removal and section deletion passed R06 owner acceptance. The owner authorized both current PARATAXIS production crops for repository inclusion and deployment at R07.0.
+
+**R05 complete and owner-approved.** R05A 30/30, R05B 24/25, R05C 20/20. Combined 74/75 passed, one accepted exception, zero pending. The owner accepted scrolling to and highlighting the missing required field without explicit validation text.
+
+The approved R06 usability backlog is complete. See [owner results](R06_EXECUTION_REPORT.md#owner-acceptance).
+
+## R06.1 - Hybrid invoice navigation
+
+Free section selection and sequential navigation share one mounted editor. Untouched sections have no mark. A circle indicates missing or invalid input and a check indicates completion. Review links back to each applicable editor. Use the existing invoice input schema and native constraints at submission. Keep create receipt keys, edit revisions and historical billing restrictions.
+
+Keep the live PDF alongside the independently scrolling editor on desktop (58/42). Use a mobile Form / Preview PDF switch with page and zoom controls. TERANG Keterangan follows the grand total in billing. The existing PDF renderer and storage contract continue to apply.
+
+## R06 implementation decisions
+
+Use local category IDs and flatten ordered groups only for invoice data. Hydrate contiguous category runs without sorting historical rows. The flat record model cannot store an empty group or distinguish adjacent groups with the same category name after reload. Existing defaults and name filtering apply. The numeric editor accepts both separators and retains decimal precision during keyboard increments. CMS confirmation covers populated removals and restoring default Keterangan. Use language-independent action selectors for history and keep stored PDF access in detail.
+
+## R06 owner closeout
+
+**R06 COMPLETE — OWNER APPROVED**
+
+Consolidated manual owner acceptance is complete. R06.1 Workspace & Navigation 10/10 PASS, R06.2 Numeric Input 8/8 PASS, R06.3 Billing & Equipment 10/10 PASS, R06.4 Keterangan 7/7 PASS, R06.5 Responsive & Polish 10/10 PASS, Integration Smoke Check 5/5 PASS. **50/50 PASS, 0 FAIL, 0 PENDING.** The owner verified full CMS navigation and physical mobile keyboard behavior. The earlier 23/23 automated checks are counted separately.
+
+The owner found the module more comfortable to use and approved all agreed functional and usability requirements. Overall aesthetics could improve. Record visual refinement as a non-blocking future backlog candidate outside the approved scope.
+
+Exact source equivalence before the R06.1 encoding incident remains unproven. Targeted functional recovery checks and owner acceptance passed. The owner authorized both current PARATAXIS production crops for repository inclusion and deployment at R07.0.
+
+Open gates: R07 final regression, production deployment readiness, Docker private PDF volume persistence and permissions, private PDF routing and build tracing verification, paired database and private PDF storage backup readiness, and R08 client approval and release.
