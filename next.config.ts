@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pdfkit"],
   outputFileTracingIncludes: {
     "/api/v1/admin/invoices": ["./assets/fonts/invoice/**"],
+    "/api/v1/admin/invoices/preview": ["./assets/fonts/invoice/**"],
     "/api/v1/admin/invoices/*/pdf": ["./assets/fonts/invoice/**"],
     "/api/v1/admin/invoices/\\[id\\]": ["./assets/fonts/invoice/**"],
     "/api/cms/[...path]": ["./assets/fonts/invoice/**"],

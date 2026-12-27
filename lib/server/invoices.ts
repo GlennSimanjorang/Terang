@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { InvoicePdfWrite, removeInvoicePdf } from "./invoice-pdf-storage";
-import { allocateInvoiceNumber, lockNumbering } from "@/lib/server/invoice-numbering";
+import { InvoicePdfWrite, removeInvoicePdf, renderInvoiceDocument } from "./invoice-pdf-storage";
+import { allocateInvoiceNumber, lockNumbering, nextAvailable } from "@/lib/server/invoice-numbering";
 import { Prisma } from "@prisma/client";
 import { ApiError, notFound, validationError } from "@/lib/server/api";
 import { prisma } from "@/lib/server/db";
@@ -343,7 +343,7 @@ function buildPreparedLinesAndTotals(
     projectVenue: blankToNull(input.projectVenue),
     projectEndDate: input.projectEndDate ? isoToDate(input.projectEndDate) : null,
     projectDate: input.projectDate ? isoToDate(input.projectDate) : null,
-    notes: templateKey === "terang" ? null : blankToNull(input.notes),
+    notes: templateKey === "terang" ? blankToNull(input.notes?.split(/\r?\n/).map(line => line.trim()).filter(Boolean).join("\n")) : blankToNull(input.notes),
     pricingMode,
     packagePrice,
     subtotal: BigInt(totals.subtotal),
@@ -493,61 +493,122 @@ export async function createInvoice(input: InvoiceInput, userId: string, key: st
   });
 }
 
+async function prepareEdit(db: Prisma.TransactionClient, id: string, input: InvoiceInput) {
+  const existing = await db.invoice.findUnique({
+    where: { id },
+    include: {
+      issuer: { include: { bankAccounts: true } },
+      bankAccount: true,
+      sections: invoiceInclude.sections,
+    },
+  });
+  if (!existing) notFound("Invoice tidak ditemukan.");
+  if (existing.status === "void") {
+    throw new ApiError(404, "NOT_FOUND", "Invoice tidak ditemukan.");
+  }
+
+  const templateKey = inferTemplateKey(existing.issuer);
+  const prepared = buildPreparedLinesAndTotals({
+    ...input,
+    pricingMode: input.pricingMode ?? existing.pricingMode,
+  }, templateKey);
+
+  // Keep historical rows and adjustments together on metadata-only edits.
+
+  const preserveBilling = templateKey === "parataxis" && hasLegacyBilling(existing);
+  if (preserveBilling) {
+    const unchanged = prepared.vatBps === existing.vatBps && prepared.pricingMode === existing.pricingMode && existing.sections.length === input.sections.length && existing.sections.every((section, index) => {
+      const next = input.sections[index];
+      return next.title === section.title && next.items.length === section.items.length &&
+        section.items.every((item, position) => {
+          const line = next.items[position];
+          return line.description === item.description && (line.unit || null) === item.unit &&
+            (line.quantity ?? null) === (item.quantity === null ? null : Number(item.quantity)) &&
+            line.unitPrice != null && BigInt(line.unitPrice) === item.unitPrice;
+        });
+    });
+    if (!unchanged) validationError("sections", "Rincian tagihan lama tidak dapat diubah. Legacy billing lines cannot be changed.");
+  }
+  const existingSnap = existing.issuedSnapshot && typeof existing.issuedSnapshot === "object"
+    ? (existing.issuedSnapshot as Record<string, unknown>)
+    : null;
+  const baseSnapshot = existingSnap ?? buildSnapshot(existing.issuer, existing.bankAccount, input.customer, {
+    logoWidth: existing.logoWidth,
+    logoHeight: existing.logoHeight,
+    footerWidth: existing.footerWidth,
+    footerHeight: existing.footerHeight,
+  });
+  const nextSnapshot = {
+    ...baseSnapshot,
+    billTo: {
+      name: input.customer.name,
+      contactName: blankToNull(input.customer.contactName),
+      address: blankToNull(input.customer.address),
+      phone: blankToNull(input.customer.phone),
+    },
+  };
+
+  return { existing, templateKey, prepared, preserveBilling, nextSnapshot };
+}
+
+export async function previewInvoice(input: InvoiceInput, invoiceId?: string) {
+  const source = await prisma.$transaction(async (db) => {
+    if (invoiceId) {
+      const { existing, templateKey, prepared, preserveBilling, nextSnapshot } = await prepareEdit(db, invoiceId, input);
+      return {
+        ...existing,
+        ...prepared,
+        ...(preserveBilling && {
+          sections: existing.sections,
+          subtotal: existing.subtotal,
+          discountAmount: existing.discountAmount,
+          taxAmount: existing.taxAmount,
+          total: existing.total,
+        }),
+        customerName: input.customer.name,
+        customerPic: blankToNull(input.customer.contactName),
+        customerAddress: blankToNull(input.customer.address),
+        customerPhone: blankToNull(input.customer.phone),
+        projectName: input.projectName,
+        notes: templateKey === "terang" && input.notes === undefined ? existing.notes : prepared.notes,
+        issuedSnapshot: nextSnapshot,
+      };
+    }
+
+    const { issuer, bankAccount } = await resolveIssuerAndBank(db, input.issuerId);
+    const templateKey = inferTemplateKey(issuer);
+    const prepared = buildPreparedLinesAndTotals(input, templateKey);
+    const number = (await nextAvailable(db, issuer, input.issueDate)).number;
+    const issuedSnapshot = buildSnapshot(issuer, bankAccount, input.customer, {
+      logoWidth: null,
+      logoHeight: null,
+      footerWidth: null,
+      footerHeight: null,
+    });
+
+    return {
+      ...prepared,
+      issuer,
+      bankAccount,
+      number,
+      issuedSnapshot,
+      customerName: input.customer.name,
+      customerPic: blankToNull(input.customer.contactName),
+      customerAddress: blankToNull(input.customer.address),
+      customerPhone: blankToNull(input.customer.phone),
+      projectName: input.projectName,
+      logoWidth: null,
+      logoHeight: null,
+      footerWidth: null,
+      footerHeight: null,
+    };
+  }, { isolationLevel: "RepeatableRead" });
+  return renderInvoiceDocument(prisma, source);
+}
+
 export async function updateInvoice(id: string, input: InvoiceInput, revision: number): Promise<InvoiceDto> {
   return saveInvoice(async (db, pdf) => {
-    const existing = await db.invoice.findUnique({
-      where: { id },
-      include: {
-        issuer: { include: { bankAccounts: true } },
-        bankAccount: true,
-        sections: invoiceInclude.sections,
-      },
-    });
-    if (!existing) notFound("Invoice tidak ditemukan.");
-    if (existing.status === "void") {
-      throw new ApiError(404, "NOT_FOUND", "Invoice tidak ditemukan.");
-    }
-
-    const templateKey = inferTemplateKey(existing.issuer);
-    const prepared = buildPreparedLinesAndTotals({
-      ...input,
-      pricingMode: input.pricingMode ?? existing.pricingMode,
-    }, templateKey);
-
-    // Keep historical rows and adjustments together on metadata-only edits.
-
-    const preserveBilling = templateKey === "parataxis" && hasLegacyBilling(existing);
-    if (preserveBilling) {
-      const unchanged = prepared.vatBps === existing.vatBps && prepared.pricingMode === existing.pricingMode && existing.sections.length === input.sections.length && existing.sections.every((section, index) => {
-        const next = input.sections[index];
-        return next.title === section.title && next.items.length === section.items.length &&
-          section.items.every((item, position) => {
-            const line = next.items[position];
-            return line.description === item.description && (line.unit || null) === item.unit &&
-              (line.quantity ?? null) === (item.quantity === null ? null : Number(item.quantity)) &&
-              line.unitPrice != null && BigInt(line.unitPrice) === item.unitPrice;
-          });
-      });
-      if (!unchanged) validationError("sections", "Rincian tagihan lama tidak dapat diubah. Legacy billing lines cannot be changed.");
-    }
-    const existingSnap = existing.issuedSnapshot && typeof existing.issuedSnapshot === "object"
-      ? (existing.issuedSnapshot as Record<string, unknown>)
-      : null;
-    const baseSnapshot = existingSnap ?? buildSnapshot(existing.issuer, existing.bankAccount, input.customer, {
-      logoWidth: existing.logoWidth,
-      logoHeight: existing.logoHeight,
-      footerWidth: existing.footerWidth,
-      footerHeight: existing.footerHeight,
-    });
-    const nextSnapshot = {
-      ...baseSnapshot,
-      billTo: {
-        name: input.customer.name,
-        contactName: blankToNull(input.customer.contactName),
-        address: blankToNull(input.customer.address),
-        phone: blankToNull(input.customer.phone),
-      },
-    };
+    const { existing, templateKey, prepared, preserveBilling, nextSnapshot } = await prepareEdit(db, id, input);
 
     // PostgreSQL rechecks the predicate after waiting for a concurrent writer.
     const claim = await db.invoice.updateMany({
@@ -582,7 +643,7 @@ export async function updateInvoice(id: string, input: InvoiceInput, revision: n
           taxAmount: prepared.taxAmount,
           total: prepared.total,
         }),
-        notes: templateKey === "terang" ? existing.notes : prepared.notes,
+        notes: templateKey === "terang" && input.notes === undefined ? existing.notes : prepared.notes,
         issuedSnapshot: nextSnapshot as Prisma.InputJsonValue,
         sections: preserveBilling ? undefined : {
           create: prepared.sections.map((section) => ({

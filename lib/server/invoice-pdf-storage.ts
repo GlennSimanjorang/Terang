@@ -5,7 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { ApiError } from "./api";
 import { prisma } from "./db";
 import { renderInvoicePdf } from "./invoice-pdf";
-import { buildInvoicePdfModel } from "./invoice-pdf-model";
+import { buildInvoicePdfModel, type PdfSource } from "./invoice-pdf-model";
 import type { InvoiceRecord } from "./invoices";
 import { readUpload } from "./media-storage";
 
@@ -77,27 +77,35 @@ async function lockFile(db: Prisma.TransactionClient, key: string) {
   await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${key}, 1))`;
 }
 
+export async function renderInvoiceDocument(
+  db: Prisma.TransactionClient,
+  record: PdfSource & { issuer: Pick<InvoiceRecord["issuer"], "logoMediaId" | "signatureMediaId" | "footerMediaId"> },
+  reconstructed = false,
+) {
+  const { issuer } = record;
+  async function asset(id: string | null) {
+    try {
+      return await image(db, id);
+    } catch (error) {
+      if (reconstructed && (error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    }
+  }
+  const model = buildInvoicePdfModel(record);
+  const [logo, signature, footer] = await Promise.all([
+    asset(issuer.logoMediaId),
+    model.templateKey === "terang" || reconstructed ? asset(issuer.signatureMediaId) : undefined,
+    asset(issuer.footerMediaId),
+  ]);
+  return renderInvoicePdf(model, { logo, signature, footer });
+}
+
 export class InvoicePdfWrite {
   private staged?: string;
   private obsolete: string | null = null;
 
   async publish(db: Prisma.TransactionClient, record: InvoiceRecord, reconstructed = false) {
-    const { issuer } = record;
-    async function asset(id: string | null) {
-      try {
-        return await image(db, id);
-      } catch (error) {
-        if (reconstructed && (error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-        throw error;
-      }
-    }
-    const model = buildInvoicePdfModel(record);
-    const [logo, signature, footer] = await Promise.all([
-      asset(issuer.logoMediaId),
-      model.templateKey === "terang" || reconstructed ? asset(issuer.signatureMediaId) : undefined,
-      asset(issuer.footerMediaId),
-    ]);
-    const bytes = await renderInvoicePdf(model, { logo, signature, footer });
+    const bytes = await renderInvoiceDocument(db, record, reconstructed);
     const key = randomUUID().replaceAll("-", "") + "-" + checksum(bytes);
     await lockFile(db, key);
     const target = await pdfPath(key, true);

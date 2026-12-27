@@ -32,7 +32,7 @@ async function readCounter(db: Db, issuerId: string, year: number) {
   return row?.lastNumber ?? 0;
 }
 
-async function nextAvailable(db: Db, issuer: NumberingIssuer, date: string) {
+export async function nextAvailable(db: Db, issuer: NumberingIssuer, date: string) {
   const key = inferTemplateKey(issuer);
   const year = templateSequenceYear(key, date);
   const lastNumber = await readCounter(db, issuer.id, year);

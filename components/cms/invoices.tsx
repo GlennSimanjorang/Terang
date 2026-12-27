@@ -264,7 +264,7 @@ function InvoiceTable() {
                   <td data-label={t("Acara", "Event")}>{inv.projectName}</td>
                   <td data-label={t("Total", "Total")} className="cms-col-num">{formatRupiah(inv.total)}</td>
                   <td data-label={t("Tanggal", "Date")}>{formatDateIdLong(inv.issueDate)}</td>
-                  <td data-label={t("Aksi", "Actions")}>
+                  <td className="cms-invoice-history-actions" data-label={t("Aksi", "Actions")}>
                     <div className="cms-row-actions">
                       <Link href={`/cms/invoices?id=${encodeURIComponent(inv.id)}`} className="cms-button">
                         {t("Preview", "Preview")}
@@ -305,7 +305,7 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
   const [invoice, setInvoice] = useState<InvoiceDto>();
   const wideLayout = useSyncExternalStore(subscribeWideLayout, getWideLayout, getWideLayoutServer);
   const [previewOverride, setPreviewOverride] = useState<boolean | null>(null);
-  const showPreview = previewOverride ?? wideLayout;
+  const showPreview = invoice?.pdfSource !== "legacy" && (previewOverride ?? wideLayout);
   const [error, setError] = useState<unknown>();
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState(startEditing);
@@ -406,7 +406,7 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
             </span>
           </div>
           <div className="cms-invoice-detail-actions">
-            {!showPreview && (
+            {!showPreview && invoice.pdfSource !== "legacy" && (
               <button type="button" className="cms-button" onClick={() => setPreviewOverride(true)}>
                 {t("Tampilkan Pratinjau", "Show Preview")}
               </button>
@@ -523,12 +523,9 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
       {showPreview && (
         <div className="cms-invoice-preview-slot">
           <InvoicePreview
-            model={invoice.preview}
-            media={{
-              logoMediaId: invoice.issuer.logoMediaId,
-              signatureMediaId: invoice.templateKey === "terang" || invoice.pdfSource !== "original" ? invoice.issuer.signatureMediaId : null,
-              footerMediaId: invoice.issuer.footerMediaId,
-            }}
+            key={invoice.id}
+            savedId={invoice.id}
+            revision={invoice.revision}
             onHidePreview={() => setPreviewOverride(false)}
           />
         </div>

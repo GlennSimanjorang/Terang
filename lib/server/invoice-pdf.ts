@@ -1,10 +1,34 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import sharp from "sharp";
 import PDFDocument from "pdfkit";
 import type { InvoicePdfModel } from "@/lib/server/invoice-pdf-model";
 import { TERANG_TERMS_SECTIONS } from "@/lib/server/invoice-templates";
 
-const SUBTOTAL_BG = "#EFEFEF";
+// Template roles use the registered local families. Sizes are A4 points.
+const typography = {
+  terang: { title: 12, secondary: 11, meta: 10, identity: 11, contact: 10, billing: 10, terms: 10, closing: 8.1 },
+  parataxis: { title: 33, code: 11, meta: 9, label: 10, primary: 11, heading: 9, total: 13, payment: 8 },
+};
+
+// Solid fills sampled from the source PDF's vector drawing operators.
+const TABLE_LIME = "#C8FD31";
+const TOTAL_LIME = "#C7FF00";
+
+async function visibleArtwork(bytes: Buffer) {
+  // Remove uniform light or transparent margins without resizing the glyphs.
+  return sharp(bytes).rotate().trim({ threshold: 8 }).png().toBuffer();
+}
+
+async function centeredSignature(bytes?: Buffer) {
+  if (!bytes) return undefined;
+  try {
+    return await visibleArtwork(bytes);
+  } catch {
+    return bytes;
+  }
+}
+
 const TEXT_DARK = "#111111";
 const TEXT_MUTED = "#555555";
 
@@ -16,9 +40,9 @@ const TRG_FOOTER_GRAY = "#7F7F7F";
 const TRG_EMAIL_BLUE = "#0000FF";
 
 // Shared PARATAXIS layout constants in PDF points (A4 = 595 x 842).
-const MARGIN = 40;
-const TOTALS_WIDTH = 230;
-const LIME_WIDTH = 100;
+const MARGIN = 29;
+const TOTALS_WIDTH = 268;
+const LIME_WIDTH = 134;
 
 type FontMap = {
   display: string;
@@ -110,14 +134,43 @@ export async function renderInvoicePdf(
       model,
       {
         logo: isSupportedImage(images.logo) ? images.logo : staticAssets.logo,
-        signature: isSupportedImage(images.signature) ? images.signature : staticAssets.signature,
+        signature: await centeredSignature(isSupportedImage(images.signature) ? images.signature : staticAssets.signature),
         footer: images.footer,
       },
       buffers,
       names,
     );
   }
-  return renderParataxisPdf(model, images, buffers, names);
+  const artwork = (file: string) =>
+    readFile(path.join(/* turbopackIgnore: true */ process.cwd(), "public/assets/invoice/parataxis", file));
+  const selectedLogo = images.logo ?? await artwork("logo.png");
+  return renderParataxisPdf(model, {
+    logo: await visibleArtwork(selectedLogo),
+    footer: isSupportedImage(images.footer) ? images.footer : await artwork("footer.png"),
+  }, buffers, names);
+}
+
+// Only split descriptions taller than a continuation page. Keep prices and
+// quantities on the first fragment and leave the final fragment with totals.
+function descriptionParts(doc: PDFKit.PDFDocument, text: string, width: number, height: number, lineGap = 0) {
+  const parts: string[] = [];
+  const options = { width, lineGap };
+  let remaining = text;
+  while (doc.heightOfString(remaining, options) > height) {
+    let low = 1;
+    let high = remaining.length;
+    while (low + 1 < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (doc.heightOfString(remaining.slice(0, middle), options) <= height) low = middle;
+      else high = middle;
+    }
+    const boundary = remaining.lastIndexOf(" ", low);
+    const split = boundary > low / 2 ? boundary : low;
+    parts.push(remaining.slice(0, split));
+    remaining = remaining.slice(split).trimStart();
+  }
+  parts.push(remaining);
+  return parts;
 }
 
 function renderTerangPdf(
@@ -144,13 +197,13 @@ function renderTerangPdf(
 
     registerLoadedFonts(doc, buffers, names);
 
+    const type = typography.terang;
     const drawPageChrome = (title: string, isFirstPage = false) => {
       doc.save().rect(0, 0, 595, 842).fill(TRG_WHITE).restore();
 
-      // Logo: x 54, y 36, size 185 x 18
-      if (isSupportedImage(images.logo)) {
+        if (isSupportedImage(images.logo)) {
         try {
-          doc.image(images.logo, 54, 36, { fit: [185, 18], valign: "center" });
+          doc.image(images.logo, 53, 34, { fit: [188, 22], valign: "center" });
         } catch {
           doc.font(names.display).fontSize(14).fillColor(TRG_BLACK).text(model.issuer.name, 54, 36, { width: 220, lineBreak: false });
         }
@@ -158,9 +211,9 @@ function renderTerangPdf(
         doc.font(names.display).fontSize(14).fillColor(TRG_BLACK).text(model.issuer.name, 54, 36, { width: 220, lineBreak: false });
       }
 
-      // Page title right-aligned around x 563
-      const titleY = isFirstPage ? 70 : 66;
-      const titleSize = isFirstPage ? 15.5 : 11.5;
+      // Right-aligned title
+      const titleY = isFirstPage ? 76 : 68;
+      const titleSize = isFirstPage ? type.title : type.secondary;
       doc.font(names.display).fontSize(titleSize).fillColor(TRG_BLUE)
         .text(title, 260, titleY, { width: 303, align: "right", lineBreak: false });
     };
@@ -170,65 +223,62 @@ function renderTerangPdf(
     // ===================== PAGE 1: INVOICE =====================
     drawPageChrome("INVOICE", true);
 
-    // Ref / Date / Tgl Jatuh Tempo right-aligned under INVOICE
-    const refX = 398;
-    const refValX = 480;
-    let refY = 92;
-    const refRows: Array<[string, string, boolean]> = [
-      ["Ref:", model.number, false],
-      ["Date:", model.issueDate, false],
-      ["Tgl Jatuh Tempo:", model.dueDate, true],
+    let refY = 94;
+    const refRows = [
+      ["Ref:", model.number],
+      ["Date:", model.issueDate],
+      ["Tgl Jatuh Tempo:", model.dueDate],
     ];
-    for (const [index, [label, value, bold]] of refRows.entries()) {
-      doc.font(names.body).fontSize(9.5).fillColor(TRG_BLACK).text(label, refX, refY, { width: 88, align: "right", lineBreak: false });
-      const rightInset = index === 2 ? 10 : 0;
-      doc.font(bold ? names.bodyBold : names.body).fontSize(9.5).fillColor(TRG_BLACK)
-        .text(value, refValX + 10, refY, { width: 73 - rightInset, align: "right", lineBreak: false });
-      refY += 14;
+    for (const [index, [label, value]] of refRows.entries()) {
+      if (!value) continue;
+      doc.font(names.body).fontSize(type.meta).fillColor(TRG_BLACK)
+        .text(label, 408, refY, { width: 85 });
+      doc.font(index === 2 ? names.bodyBold : names.body).fontSize(type.meta)
+        .text(index ? `[${value}]` : value, 494, refY, { width: 69, align: "right" });
+      refY = doc.y;
     }
 
-    // From: (x 55, y 155) & To: (x 305, y 155)
-    const partyY = 155;
-    doc.font(names.bodyBold).fontSize(11).fillColor(TRG_BLACK).text("From:", 55, partyY, { width: 230 });
-    let fromY = partyY + 18;
-    doc.font(names.bodyBold).fontSize(10.5).fillColor(TRG_BLACK).text(model.issuer.name, 55, fromY, { width: 230 });
+    const partyY = Math.max(151, refY + 20);
+    doc.font(names.bodyBold).fontSize(type.identity).fillColor(TRG_BLACK).text("From:", 55, partyY, { width: 230 });
+    let fromY = partyY + 14;
+    doc.font(names.bodyBold).fontSize(type.identity).fillColor(TRG_BLACK).text(model.issuer.name, 55, fromY, { width: 230 });
     fromY = doc.y + 2;
     if (model.issuer.ownerName) {
-      doc.font(names.bodyBold).fontSize(9.5).fillColor(TRG_BLACK).text(model.issuer.ownerName.toUpperCase(), 55, fromY, { width: 230 });
+      doc.font(names.body).fontSize(type.contact).fillColor(TRG_BLACK).text(model.issuer.ownerName, 55, fromY, { width: 230 });
       fromY = doc.y + 10;
     }
     if (model.issuer.address) {
-      doc.font(names.body).fontSize(9.5).fillColor(TRG_BLACK).text(model.issuer.address, 55, fromY, { width: 230, lineGap: 1.5 });
+      doc.font(names.bodyBold).fontSize(type.contact).fillColor(TRG_BLACK).text(model.issuer.address, 55, fromY, { width: 230, lineGap: 0 });
       fromY = doc.y + 10;
     }
     if (model.issuer.email) {
-      doc.font(names.bodyBold).fontSize(9.5).fillColor(TRG_EMAIL_BLUE).text(model.issuer.email, 55, fromY, { width: 230, underline: true });
+      doc.font(names.bodyBold).fontSize(type.contact).fillColor(TRG_EMAIL_BLUE).text(model.issuer.email, 55, fromY, { width: 230, underline: true });
       fromY = doc.y + 2;
     }
     if (model.issuer.contactPhone) {
-      doc.font(names.bodyBold).fontSize(9.5).fillColor(TRG_BLACK).text(model.issuer.contactPhone, 55, fromY, { width: 230 });
+      doc.font(names.bodyBold).fontSize(type.contact).fillColor(TRG_BLACK).text(model.issuer.contactPhone, 55, fromY, { width: 230 });
       fromY = doc.y + 1;
     }
 
-    doc.font(names.bodyBold).fontSize(11).fillColor(TRG_BLACK).text("To:", 305, partyY, { width: 258 });
-    let toY = partyY + 18;
-    doc.font(names.bodyBold).fontSize(10).fillColor(TRG_BLACK).text((model.billTo.name || "—").toUpperCase(), 305, toY, { width: 258 });
+    doc.font(names.bodyBold).fontSize(type.identity).fillColor(TRG_BLACK).text("To:", 305, partyY, { width: 258 });
+    let toY = partyY + 14;
+    doc.font(names.bodyBold).fontSize(type.identity).fillColor(TRG_BLACK).text((model.billTo.name || "—").toUpperCase(), 305, toY, { width: 258 });
     toY = doc.y + 2;
     if (model.billTo.contactName) {
-      doc.font(names.bodyBold).fontSize(9.5).fillColor(TRG_BLACK).text(model.billTo.contactName.toUpperCase(), 305, toY, { width: 258 });
+      doc.font(names.bodyBold).fontSize(type.contact).fillColor(TRG_BLACK).text(model.billTo.contactName.toUpperCase(), 305, toY, { width: 258 });
       toY = doc.y + 10;
     }
     if (model.billTo.address) {
-      doc.font(names.body).fontSize(9.5).fillColor(TRG_BLACK).text(model.billTo.address, 305, toY, { width: 258, lineGap: 1.5 });
+      doc.font(names.bodyBold).fontSize(type.contact).fillColor(TRG_BLACK).text(model.billTo.address, 305, toY, { width: 258, lineGap: 0 });
       toY = doc.y + 10;
     }
     if (model.billTo.phone) {
-      doc.font(names.bodyBold).fontSize(9.5).fillColor(TRG_BLACK).text(model.billTo.phone, 305, toY, { width: 258 });
+      doc.font(names.bodyBold).fontSize(type.contact).fillColor(TRG_BLACK).text(model.billTo.phone, 305, toY, { width: 258 });
       toY = doc.y + 1;
     }
 
     // Event block (blue bold italic + underline, matching reference PDF)
-    let eventY = Math.max(fromY, toY, 325) + 18;
+    let eventY = Math.max(fromY, toY) + 20;
     doc.font("Helvetica-BoldOblique").fontSize(10).fillColor(TRG_BLUE)
       .text(model.project.name.toUpperCase(), 55, eventY, { width: 508, underline: true });
     eventY = doc.y + 2;
@@ -246,163 +296,208 @@ function renderTerangPdf(
     // Table columns: x 29..566 (width 537)
     const tblX = 29;
     const tblW = 537;
-    const colItem = { x: 29, w: 196 };
-    const colQty = { x: 225, w: 60 };
-    const colFreq = { x: 285, w: 60 };
-    const colPrice = { x: 345, w: 105 };
-    const colTotal = { x: 450, w: 116 };
+    const colItem = { x: 29, w: 168 };
+    const colQty = { x: 197, w: 55 };
+    const colFreq = { x: 252, w: 56 };
+    const colPrice = { x: 308, w: 105 };
+    const colTotal = { x: 413, w: 153 };
 
     const drawItemTableHeader = (y: number) => {
       doc.save().rect(tblX, y, tblW, 28).fill(TRG_BLUE).restore();
-      doc.font(names.bodyBold).fontSize(10.5).fillColor(TRG_WHITE);
+      doc.save().lineWidth(0.55).strokeColor(TRG_WHITE);
+      for (const col of [colQty, colFreq, colPrice, colTotal]) {
+        doc.moveTo(col.x, y).lineTo(col.x, y + 28).stroke();
+      }
+      doc.moveTo(colQty.x, y + 15).lineTo(colPrice.x, y + 15).stroke().restore();
+      doc.font(names.bodyBold).fontSize(type.identity).fillColor(TRG_WHITE);
       doc.text("Item", colItem.x + 6, y + 8, { width: colItem.w - 12, align: "center", lineBreak: false });
-      doc.text("Qty", colQty.x + 2, y + 5, { width: colQty.w - 4, align: "center", lineBreak: false });
-      doc.text("Freq", colFreq.x + 2, y + 5, { width: colFreq.w - 4, align: "center", lineBreak: false });
+      doc.text("Qty", colQty.x + 2, y + 1, { width: colQty.w - 4, align: "center", lineBreak: false });
+      doc.text("Freq", colFreq.x + 2, y + 1, { width: colFreq.w - 4, align: "center", lineBreak: false });
       doc.text("Unit Price", colPrice.x + 2, y + 8, { width: colPrice.w - 4, align: "center", lineBreak: false });
       doc.text("Total", colTotal.x + 2, y + 8, { width: colTotal.w - 4, align: "center", lineBreak: false });
-      doc.font(names.body).fontSize(7).fillColor(TRG_WHITE);
+      doc.font(names.bodyBold).fontSize(8).fillColor(TRG_WHITE);
       doc.text("Unit", colQty.x + 2, y + 17, { width: colQty.w - 4, align: "center", lineBreak: false });
       doc.text("St", colFreq.x + 2, y + 17, { width: colFreq.w - 4, align: "center", lineBreak: false });
       return y + 28;
     };
 
-    let curY = drawItemTableHeader(Math.max(402, eventY + 26));
+    let curY = eventY + 16;
 
-    const allRows = model.sections.flatMap((section) => section.rows);
-    for (const row of allRows) {
-      doc.font(names.bodyBold).fontSize(9.5);
-      const descH = doc.heightOfString(row.description, { width: colItem.w - 12 });
-      const rowH = Math.max(30, descH + 14);
-      if (curY + rowH > pageBottom - 20) {
+    doc.font(names.bodyBold).fontSize(type.billing);
+    const allRows = model.sections.flatMap((section) => section.rows).flatMap((row, rowIndex) => {
+      const firstCapacity = pageBottom - curY - 42;
+      const capacity = rowIndex === 0 && firstCapacity > 100 ? firstCapacity : pageBottom - 206;
+      return descriptionParts(doc, row.description, colItem.w - 12, capacity, -1)
+        .map((description, index) => ({ ...row, description, continuation: index > 0 }));
+    });
+    const firstRow = allRows[0];
+    const firstHeight = firstRow
+      ? doc.heightOfString(firstRow.description, { width: colItem.w - 12, lineGap: -1 }) + 14
+      : 30;
+    if (curY + 28 + Math.max(30, firstHeight) > pageBottom) {
+      doc.addPage();
+      drawPageChrome("INVOICE", true);
+      curY = 112;
+    }
+    curY = drawItemTableHeader(curY);
+    for (const [index, row] of allRows.entries()) {
+      doc.font(names.bodyBold).fontSize(type.billing);
+      const descH = doc.heightOfString(row.description, { width: colItem.w - 12, lineGap: -1 });
+      const qtyText = [row.quantity, row.unit].filter(Boolean).join(" ") || "?";
+      const freqText = [row.freq, row.freqUnit].filter(Boolean).join(" ") || "?";
+      doc.font(names.body).fontSize(type.billing);
+      const qtyH = doc.heightOfString(qtyText, { width: colQty.w - 4 });
+      const freqH = doc.heightOfString(freqText, { width: colFreq.w - 4 });
+      const rowH = Math.max(30, descH + 14, row.continuation ? 0 : Math.max(qtyH, freqH) + 8);
+      const reserve = index === allRows.length - 1 ? 62 : 0;
+      if (curY + rowH + reserve > pageBottom) {
         doc.addPage();
         drawPageChrome("INVOICE", true);
         curY = drawItemTableHeader(112);
       }
 
-      const qtyText = [row.quantity, row.unit].filter(Boolean).join(" ") || "—";
-      const freqText = [row.freq, row.freqUnit].filter(Boolean).join(" ") || "—";
-      const midY = curY + Math.max(6, (rowH - 12) / 2);
+      doc.save().rect(tblX, curY, tblW, rowH - 1).fill("#F0F6FB").restore();
+      const midY = curY + (rowH - doc.currentLineHeight(true)) / 2;
 
-      doc.font(names.bodyBold).fontSize(9.5).fillColor(TRG_BLACK)
-        .text(row.description, colItem.x + 6, curY + 7, { width: colItem.w - 12, lineGap: 1 });
-      doc.font(names.body).fontSize(9.5).fillColor(TRG_BLACK)
-        .text(qtyText, colQty.x + 2, midY, { width: colQty.w - 4, align: "center", lineBreak: false });
-      doc.font(names.body).fontSize(9.5).fillColor(TRG_BLACK)
-        .text(freqText, colFreq.x + 2, midY, { width: colFreq.w - 4, align: "center", lineBreak: false });
-      doc.font("Helvetica-Bold").fontSize(9.5).fillColor(TRG_BLACK)
-        .text(row.unitPrice, colPrice.x + 2, midY, { width: colPrice.w - 6, align: "center", lineBreak: false });
-      doc.font("Helvetica-Bold").fontSize(9.5).fillColor(TRG_BLACK)
-        .text(row.amount, colTotal.x + 2, midY, { width: colTotal.w - 6, align: "center", lineBreak: false });
-
+      doc.font(names.bodyBold).fontSize(type.billing).fillColor(TRG_BLACK)
+        .text(row.description, colItem.x + 6, curY + 7, { width: colItem.w - 12, lineGap: -1 });
+      if (!row.continuation) {
+        doc.font(names.body).fontSize(type.billing).fillColor(TRG_BLACK)
+          .text(qtyText, colQty.x + 2, curY + (rowH - qtyH) / 2, { width: colQty.w - 4, align: "center" });
+        doc.font(names.body).fontSize(type.billing).fillColor(TRG_BLACK)
+          .text(freqText, colFreq.x + 2, curY + (rowH - freqH) / 2, { width: colFreq.w - 4, align: "center" });
+        doc.font("Helvetica-Bold").fontSize(type.billing).fillColor(TRG_BLACK)
+          .text(row.unitPrice, colPrice.x + 2, midY, { width: colPrice.w - 6, align: "center", lineBreak: false });
+        doc.font("Helvetica-Bold").fontSize(type.billing).fillColor(TRG_BLACK)
+          .text(row.amount, colTotal.x + 2, midY, { width: colTotal.w - 6, align: "center", lineBreak: false });
+      }
       curY += rowH;
     }
 
-    // Per decision A2: show Grand Total row only when there is more than 1 item.
-    if (model.itemCount > 1) {
-      if (curY + 28 > pageBottom - 16) {
+    function ensureSpace(height: number) {
+      if (curY + height > pageBottom) {
         doc.addPage();
         drawPageChrome("INVOICE", true);
         curY = 112;
       }
-      doc.save().rect(colPrice.x, curY + 6, colPrice.w + colTotal.w, 24).fill(TRG_BLUE).restore();
-      doc.font(names.bodyBold).fontSize(10).fillColor(TRG_WHITE)
-        .text("TOTAL", colPrice.x + 12, curY + 12, { width: colPrice.w - 12, align: "left", lineBreak: false });
-      doc.font("Helvetica-Bold").fontSize(10).fillColor(TRG_WHITE)
-        .text(model.total, colTotal.x + 2, curY + 12, { width: colTotal.w - 10, align: "center", lineBreak: false });
-      curY += 36;
+    }
+
+    ensureSpace(60);
+    curY += 10;
+    for (const [label, amount] of [["Sub Total", model.subtotal], ["Grand Total", model.total]]) {
+      const grand = label === "Grand Total";
+      if (grand) doc.save().rect(colPrice.x, curY, colPrice.w + colTotal.w, 24).fill(TRG_BLUE).restore();
+      doc.font(names.bodyBold).fontSize(10).fillColor(grand ? TRG_WHITE : TRG_BLACK)
+        .text(label, colPrice.x + 6, curY + 6, { lineBreak: false })
+        .text(amount, colTotal.x + 2, curY + 6, { width: colTotal.w - 6, align: "center", lineBreak: false });
+      curY += 24;
+    }
+
+    if (model.notes?.trim()) {
+      curY += 14;
+      ensureSpace(42);
+      doc.font(names.bodyBold).fontSize(10).fillColor(TRG_BLACK).text("Keterangan", 55, curY);
+      curY = doc.y + 3;
+      const entries = model.notes.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      entries.forEach((entry, index) => {
+        doc.font(names.body).fontSize(9);
+        for (const [partIndex, part] of descriptionParts(doc, entry, 484, 540).entries()) {
+          const height = doc.heightOfString(part, { width: 484 });
+          ensureSpace(height);
+          doc.font(names.body).fontSize(9).fillColor(TRG_BLACK);
+          if (!partIndex) doc.text(`${index + 1}.`, 55, curY, { lineBreak: false });
+          doc.text(part, 79, curY, { width: 484 });
+          curY = doc.y + 1;
+        }
+      });
     }
 
     // Bottom payment & signature block
-    const useNewPageForFooter = curY + 160 > pageBottom;
+    const paymentLines = [
+      model.payment.bankName, model.payment.accountNumber, `A/N ${model.payment.accountName.toUpperCase()}`,
+      [model.issuer.contactName, model.issuer.contactPhone, model.issuer.contactEmail].filter(Boolean).join(" "),
+    ];
+    doc.font(names.bodyBold).fontSize(type.contact);
+    const extraHeight = paymentLines.reduce((sum, text) =>
+      sum + Math.max(0, doc.heightOfString(text, { width: 290 }) - doc.currentLineHeight(true)), 0);
+    const useNewPageForFooter = curY + 18 + 130 + extraHeight > pageBottom;
     if (useNewPageForFooter) {
       doc.addPage();
       drawPageChrome("INVOICE", true);
       curY = 120;
     } else {
-      curY = Math.max(curY + 24, 560);
+      curY += 18;
     }
 
     // Payment instructions & contact (left) — matching reference PDF
     let payY = curY;
-    doc.font("Helvetica-Oblique").fontSize(9.5).fillColor(TRG_BLACK)
+    doc.font("Helvetica-Oblique").fontSize(type.contact).fillColor(TRG_BLACK)
       .text("Make all checks payable to:", 55, payY, { width: 290 });
     payY = doc.y + 12;
-    doc.font(names.bodyBold).fontSize(9.5).fillColor(TRG_BLACK)
+    doc.font(names.bodyBold).fontSize(type.contact).fillColor(TRG_BLACK)
       .text(`${model.payment.bankName.toUpperCase()} :`, 55, payY, { width: 290 });
     payY = doc.y + 2;
-    doc.font(names.bodyBold).fontSize(9.5).fillColor(TRG_BLACK)
+    doc.font(names.bodyBold).fontSize(type.contact).fillColor(TRG_BLACK)
       .text(model.payment.accountNumber, 55, payY, { width: 290 });
     payY = doc.y + 2;
-    doc.font(names.bodyBold).fontSize(9.5).fillColor(TRG_BLACK)
+    doc.font(names.bodyBold).fontSize(type.contact).fillColor(TRG_BLACK)
       .text(`A/N ${model.payment.accountName.toUpperCase()}`, 55, payY, { width: 290 });
     payY = doc.y + 14;
 
     if (model.issuer.contactName || model.issuer.contactPhone || model.issuer.contactEmail) {
-      doc.font("Helvetica-Oblique").fontSize(9.5).fillColor(TRG_BLACK)
+      doc.font("Helvetica-Oblique").fontSize(type.contact).fillColor(TRG_BLACK)
         .text("If you have any questions concerning this invoice", 55, payY, { width: 300 });
       payY = doc.y + 1;
-      doc.font("Helvetica-Oblique").fontSize(9.5).fillColor(TRG_BLACK)
+      doc.font("Helvetica-Oblique").fontSize(type.contact).fillColor(TRG_BLACK)
         .text("Contact :", 55, payY, { width: 300 });
       payY = doc.y + 2;
       const prefix = [model.issuer.contactName, model.issuer.contactPhone].filter(Boolean).join(" ");
       if (prefix && model.issuer.contactEmail) {
-        doc.font(names.body).fontSize(9).fillColor(TRG_BLACK)
-          .text(`${prefix}, `, 55, payY, { continued: true, lineBreak: false });
+        doc.font(names.body).fontSize(type.contact).fillColor(TRG_BLACK)
+          .text(`${prefix}, `, 55, payY, { continued: true, width: 300 });
         doc.fillColor(TRG_EMAIL_BLUE).text(model.issuer.contactEmail, { underline: true });
       } else if (prefix) {
-        doc.font(names.body).fontSize(9).fillColor(TRG_BLACK).text(prefix, 55, payY, { width: 300 });
+        doc.font(names.body).fontSize(type.contact).fillColor(TRG_BLACK).text(prefix, 55, payY, { width: 300 });
       } else if (model.issuer.contactEmail) {
-        doc.font(names.body).fontSize(9).fillColor(TRG_EMAIL_BLUE)
+        doc.font(names.body).fontSize(type.contact).fillColor(TRG_EMAIL_BLUE)
           .text(model.issuer.contactEmail, 55, payY, { width: 300, underline: true });
       }
     }
 
-    // City, date, signature (x 438, y 583, 115 x 80), signatory name (right)
+    // Keep the signature aligned with payment on the final billing page.
     const cityDate = [model.issuer.signatoryCity, model.issueDateLong].filter(Boolean).join(", ");
-    const sigBaseY = useNewPageForFooter ? curY : 560;
-    doc.font(names.body).fontSize(9.5).fillColor(TRG_BLACK)
-      .text(cityDate, 390, sigBaseY, { width: 173, align: "center" });
+    const sigBaseY = curY;
+    doc.font(names.body).fontSize(type.contact).fillColor(TRG_BLACK)
+      .text(cityDate, 404, sigBaseY, { width: 173, align: "center" });
 
-    const sigY = sigBaseY + 23;
+    const sigY = doc.y + 8;
     if (isSupportedImage(images.signature)) {
       try {
-        doc.image(images.signature, 438, sigY, { fit: [115, 80], align: "center", valign: "center" });
+        doc.image(images.signature, 427, sigY, { fit: [127, 78], align: "center", valign: "center" });
       } catch {
         // Leave signature box clean if image cannot be decoded.
       }
     }
 
     if (model.issuer.signatoryName) {
-      doc.font(names.bodyBold).fontSize(9.5).fillColor(TRG_BLACK)
-        .text(model.issuer.signatoryName, 390, sigY + 84, { width: 173, align: "center" });
+      doc.font(names.bodyBold).fontSize(type.contact).fillColor(TRG_BLACK)
+        .text(model.issuer.signatoryName, 404, sigY + 82, { width: 173, align: "center" });
     }
 
     // ===================== PAGE 2: SPECIFICATION =====================
     doc.addPage();
     drawPageChrome("SPECIFICATION");
 
-    const spX = 107;
-    const spW = 394;
+    const spX = 104;
+    const spW = 396;
     const spCat = { x: spX, w: 110 };
     const spName = { x: spX + 110, w: 174 };
     const spQty = { x: spX + 284, w: 28 };
     const spUnit = { x: spX + 312, w: 30 };
     const spFreq = { x: spX + 342, w: 22 };
-    const spFreqUnit = { x: spX + 364, w: 30 };
+    const spFreqUnit = { x: spX + 364, w: 32 };
 
-    const drawSpecHeader = (y: number) => {
-      doc.save().rect(spX, y, spW, 20).fill(TRG_BLUE).strokeColor(TRG_BLACK).lineWidth(1).stroke().restore();
-      doc.font(names.bodyBold).fontSize(7.5).fillColor(TRG_WHITE);
-      doc.text("Kategori", spCat.x + 2, y + 6, { width: spCat.w - 4, align: "center", lineBreak: false });
-      doc.text("Nama Alat", spName.x + 4, y + 6, { width: spName.w - 8, align: "left", lineBreak: false });
-      doc.text("Qty", spQty.x + 1, y + 6, { width: spQty.w - 2, align: "center", lineBreak: false });
-      doc.text("Unit", spUnit.x + 1, y + 6, { width: spUnit.w - 2, align: "center", lineBreak: false });
-      doc.text("Frq", spFreq.x + 1, y + 6, { width: spFreq.w - 2, align: "center", lineBreak: false });
-      doc.text("St", spFreqUnit.x + 1, y + 6, { width: spFreqUnit.w - 2, align: "center", lineBreak: false });
-      return y + 20;
-    };
-
-    let specY = drawSpecHeader(108);
+    let specY = 108;
 
     if (model.specs.length === 0) {
       doc.save().rect(spX, specY, spW, 30).strokeColor(TRG_BLACK).lineWidth(1).stroke().restore();
@@ -415,12 +510,13 @@ function renderTerangPdf(
         let groupAccH = 0;
 
         const flushCategoryLabel = (label: string, startY: number, height: number) => {
+          doc.save().rect(spX, startY, spW, height).strokeColor(TRG_BLACK).lineWidth(1).stroke().restore();
           doc.save().rect(spCat.x, startY, spCat.w, height).strokeColor(TRG_BLACK).lineWidth(1.2).stroke().restore();
           const upperLabel = label.toUpperCase();
           doc.font(names.bodyBold).fontSize(8).fillColor(TRG_BLACK);
           const labelHeight = doc.heightOfString(upperLabel, { width: spCat.w - 8, lineGap: 1 });
           doc.font(names.bodyBold).fontSize(8).fillColor(TRG_BLACK)
-            .text(upperLabel, spCat.x + 4, startY + Math.max(4, (height - labelHeight) / 2), {
+            .text(upperLabel, spCat.x + 4, startY + Math.max(1, (height - labelHeight) / 2), {
               width: spCat.w - 8,
               align: "center",
               lineGap: 1,
@@ -437,18 +533,18 @@ function renderTerangPdf(
           ));
           doc.font(names.bodyBold).fontSize(8);
           const fullCategoryHeight = Math.ceil(doc.heightOfString(group.category.toUpperCase(), { width: spCat.w - 8, lineGap: 1 }) + 8);
-          let rowH = Math.max(16, Math.ceil(contentHeight) + 6, groupAccH === 0 ? fullCategoryHeight : 0);
+          let rowH = Math.max(12, Math.ceil(contentHeight) + 2, groupAccH === 0 ? fullCategoryHeight : 0);
           if (specY + rowH > pageBottom - 36) {
             if (groupAccH > 0) flushCategoryLabel(group.category, groupStartY, groupAccH);
             doc.addPage();
             drawPageChrome("SPECIFICATION");
-            specY = drawSpecHeader(108);
+            specY = 108;
             groupStartY = specY;
             groupAccH = 0;
             rowH = Math.max(rowH, fullCategoryHeight);
           }
 
-          doc.save().strokeColor(TRG_BLACK).lineWidth(0.5);
+          doc.save().strokeColor(TRG_BLACK).lineWidth(0.35);
           doc.rect(spName.x, specY, spName.w, rowH).stroke();
           doc.rect(spQty.x, specY, spQty.w, rowH).stroke();
           doc.rect(spUnit.x, specY, spUnit.w, rowH).stroke();
@@ -456,7 +552,7 @@ function renderTerangPdf(
           doc.rect(spFreqUnit.x, specY, spFreqUnit.w, rowH).stroke();
           doc.restore();
 
-          const ty = specY + Math.max(3, (rowH - contentHeight) / 2);
+          const ty = specY + Math.max(1, (rowH - contentHeight) / 2);
           doc.font(names.body).fontSize(7.5).fillColor(TRG_BLACK)
             .text(row.name, spName.x + 4, ty, { width: spName.w - 8, lineGap: 1 });
           doc.text(row.quantity || "—", spQty.x + 1, ty, { width: spQty.w - 2, align: "center", lineGap: 1 });
@@ -469,18 +565,10 @@ function renderTerangPdf(
         }
         if (groupAccH > 0) flushCategoryLabel(group.category, groupStartY, groupAccH);
       }
-      // Outer crisp border around entire specification block
-      doc.save().rect(spX, 108, spW, specY - 108).strokeColor(TRG_BLACK).lineWidth(1.2).stroke().restore();
     }
 
-    // Closing line on Specification page (black expanded display font per reference PDF)
-    if (specY + 60 > pageBottom) {
-      doc.addPage();
-      drawPageChrome("SPECIFICATION");
-      specY = 120;
-    }
-    doc.font(names.display).fontSize(10.6).fillColor(TRG_BLACK)
-      .text("THANK YOU FOR YOUR BUSINESS!", 55, Math.max(specY + 120, 560), { width: 485, align: "center", lineBreak: false });
+    doc.font(names.display).fontSize(type.closing).fillColor(TRG_BLACK)
+      .text("THANK YOU FOR YOUR BUSINESS!", 55, Math.min(747, Math.max(specY + 35, 525)), { width: 485, align: "center", lineBreak: false });
 
     // ===================== PAGE 3: SYARAT DAN KETENTUAN =====================
     doc.addPage();
@@ -489,58 +577,72 @@ function renderTerangPdf(
     let tcY = 98;
     const termsBottom = 779;
     for (const section of TERANG_TERMS_SECTIONS) {
-      doc.font(names.bodyBold).fontSize(10);
+      doc.font(names.bodyBold).fontSize(type.terms);
       const headingH = doc.heightOfString(section.title, { width: 471, lineGap: 0 });
-      doc.font(names.body).fontSize(10);
-      const lineHeight = doc.heightOfString("Ag", { width: 471, lineGap: 0 });
+      const lineHeight = 0.8 + doc.heightOfString("Ag", { width: 471, lineGap: 0 });
       const bodyLines = section.items.map((line) => {
-        const subpoint = /^(\d+\.\d+\.)\s*(.*)$/.exec(line);
-        const firstX = 72;
-        const nextX = subpoint ? 90 : firstX;
-        const words = line.split(/\s+/);
-        const wrapped: Array<{ text: string; x: number; width: number }> = [];
-        let current = "";
-        for (const word of words) {
-          const x = wrapped.length === 0 ? firstX : nextX;
-          const width = 543 - x;
-          const candidate = current ? `${current} ${word}` : word;
-          if (current && doc.widthOfString(candidate) > width) {
-            wrapped.push({ text: current, x, width });
-            current = word;
-          } else {
-            current = candidate;
+        // Preserve the approved strings, including punctuation and subpoint numbering.
+        const boldUntil = [4, 6].includes(section.number) ? line.indexOf(",") + 1
+          : section.number === 7 && line.startsWith("7.1.") ? 4
+          : section.number >= 5 ? line.length : 0;
+        const subpoint = /^\d+\.\d+\./.test(line);
+        const firstX = subpoint ? 77 : 72;
+        const nextX = subpoint ? 99 : firstX;
+        const wrapped: Array<{ text: string; x: number; bold: boolean; newLine: boolean }> = [];
+        let x = firstX;
+        let newLine = true;
+        let lineWidth = 0;
+        let text = "";
+        let bold = false;
+        for (const match of line.matchAll(/\S+\s*/g)) {
+          const word = match[0];
+          const strong = match.index < boldUntil;
+          doc.font(strong ? names.bodyBold : names.body).fontSize(type.terms);
+          const width = doc.widthOfString(word);
+          const wrap = x + lineWidth + width > 543;
+          if (text && (wrap || strong !== bold)) {
+            wrapped.push({ text, x, bold, newLine });
+            newLine = wrap;
+            x = wrap ? nextX : x + lineWidth;
+            lineWidth = 0;
+            text = "";
           }
+          lineWidth += width;
+          text += word;
+          bold = strong;
         }
-        if (current) {
-          const x = wrapped.length === 0 ? firstX : nextX;
-          wrapped.push({ text: current, x, width: 543 - x });
-        }
+        if (text) wrapped.push({ text, x, bold, newLine });
         return wrapped;
       });
-      const blockH = Math.max(headingH, 12) + 1 + bodyLines.reduce((sum, lines) => sum + lines.length * lineHeight + 1, 0) + 3;
-      if (tcY + blockH > termsBottom) throw new Error("TERANG terms exceed page 3 content area");
+      const headingSpace = Math.max(headingH, 12) + 1;
+      const blockH = headingSpace + bodyLines.reduce((sum, lines) =>
+        sum + lines.filter((line) => line.newLine).length * lineHeight + 2, 0) + 9;
+      if (tcY + blockH > termsBottom) {
+        doc.addPage();
+        drawPageChrome("SYARAT DAN KETENTUAN");
+        tcY = 98;
+      }
 
-      doc.font(names.bodyBold).fontSize(10).fillColor(TRG_BLACK)
+      doc.font(names.bodyBold).fontSize(type.terms).fillColor(TRG_BLACK)
         .text(`${section.number}.`, 54, tcY, { width: 18, lineBreak: false });
       doc.text(section.title, 72, tcY, { width: 471, lineGap: 0 });
-      tcY += Math.max(headingH, 12) + 1;
-
+      tcY += headingSpace;
       for (const lines of bodyLines) {
-        doc.font(names.body).fontSize(10).fillColor(TRG_BLACK)
-        for (const line of lines) {
-          doc.text(line.text, line.x, tcY, { width: line.width, lineBreak: false });
-          tcY += lineHeight;
+        for (const [index, run] of lines.entries()) {
+          doc.font(run.bold ? names.bodyBold : names.body).fontSize(type.terms).fillColor(TRG_BLACK)
+            .text(run.text, run.x, tcY, { lineBreak: false });
+          if (!lines[index + 1] || lines[index + 1].newLine) tcY += lineHeight;
         }
-        tcY += 1;
+        tcY += 2;
       }
-      tcY += 3;
+      tcY += 9;
     }
 
     // Stamp footer on EVERY page: solid black rule + full gray date + blue page number
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i += 1) {
       doc.switchToPage(i);
-      doc.save().rect(56, 789, 485, 1.5).fill(TRG_BLACK).restore();
+      doc.save().rect(55, 789, 486, 1.6).fill(TRG_BLACK).restore();
       if (isSupportedImage(images.footer)) {
         try {
           doc.image(images.footer, 54, 798, { fit: [485, 16], valign: "center" });
@@ -548,10 +650,10 @@ function renderTerangPdf(
           // Skip unreadable footer image.
         }
       }
-      doc.font("Helvetica").fontSize(9.5).fillColor(TRG_FOOTER_GRAY)
-        .text(model.issueDateFooter, 340, 800, { width: 178, align: "right", lineBreak: false });
-      doc.font("Helvetica-Bold").fontSize(10.5).fillColor(TRG_BLUE)
-        .text(`${i + 1}`, 522, 799, { width: 20, align: "right", lineBreak: false });
+      doc.font("Helvetica").fontSize(10.5).fillColor(TRG_FOOTER_GRAY)
+        .text(model.issueDateFooter, 331, 799, { width: 204, align: "right", lineBreak: false });
+      doc.font("Helvetica-Bold").fontSize(11).fillColor(TRG_BLUE)
+        .text(`${i + 1}`, 546, 798, { width: 20, align: "right", lineBreak: false });
     }
 
     doc.end();
@@ -583,7 +685,8 @@ function renderParataxisPdf(
 
     const paintPaper = () => {
       doc.save();
-      doc.rect(0, 0, doc.page.width, doc.page.height).fill(model.issuer.paperColor);
+      // Paint continuation pages as they are created and trim the final sheet below the artwork.
+      doc.rect(20, 20, 554, 790).fill(model.issuer.paperColor);
       doc.restore();
     };
     paintPaper();
@@ -593,7 +696,7 @@ function renderParataxisPdf(
     const left = MARGIN;
     const right = pageWidth - MARGIN;
     const contentWidth = right - left;
-    const pageBottom = doc.page.height - 96;
+    const pageBottom = doc.page.height - 110;
 
     const ensureSpace = (needed: number) => {
       if (doc.y + needed > pageBottom) {
@@ -602,36 +705,42 @@ function renderParataxisPdf(
       }
     };
 
-    const headerTop = MARGIN;
-    const metaW = 200;
+    const headerTop = 31;
+    const metaW = 235;
     const metaX = right - metaW;
-    if (isSupportedImage(images.logo)) {
-      try {
-        doc.image(images.logo, left, headerTop, { fit: [model.issuer.logoWidth, model.issuer.logoHeight] });
-      } catch {
-        doc.font(names.display).fontSize(16).fillColor(TEXT_DARK).text(model.issuer.name, left, headerTop, { width: 240 });
-      }
-    } else {
-      doc.font(names.display).fontSize(16).fillColor(TEXT_DARK).text(model.issuer.name, left, headerTop, { width: 240 });
-    }
+    const type = typography.parataxis;
+    if (!images.logo) throw new Error("Missing PARATAXIS logo");
+    doc.image(images.logo, 36, 46, { fit: [256, 28], valign: "center" });
 
-    doc.font(names.mono).fontSize(8.5).fillColor(TEXT_DARK)
-      .text(`DOC / ${model.docCode} / INV`, metaX, headerTop, { width: metaW, align: "right", lineBreak: false });
-    doc.font(names.bodyBold).fontSize(10).fillColor(TEXT_DARK)
-      .text(`NO. ${model.number}`, metaX, headerTop + 14, { width: metaW, align: "right", lineBreak: false });
-    doc.font(names.mono).fontSize(8.5).fillColor(TEXT_DARK)
-      .text(`DATE. ${model.issueDate}`, metaX, headerTop + 28, { width: metaW, align: "right", lineBreak: false });
+    doc.font(names.bodyBold).fontSize(type.code).fillColor(TEXT_DARK)
+      .text("DOC / INV", metaX, headerTop, { width: metaW, align: "right", lineBreak: false });
+    doc.font(names.body).fontSize(type.meta).fillColor(TEXT_DARK)
+      .text(`NO. ${model.number}`, metaX, headerTop + 12, { width: metaW, align: "right", lineBreak: false });
+    doc.font(names.body).fontSize(type.meta).fillColor(TEXT_DARK)
+      .text(`DATE. ${model.issueDate}.`, metaX, headerTop + 23, { width: metaW, align: "right", lineBreak: false });
 
-    const titleY = headerTop + 56;
+    const titleY = headerTop + 49;
     doc.save();
-    doc.font(names.display).fontSize(48).lineWidth(1.2).strokeColor(TEXT_DARK);
-    doc.text("INVOICE /", left, titleY, { stroke: true, fill: false, lineBreak: false });
+    doc.font(names.bodyBold).fontSize(type.title).lineWidth(0.55).strokeColor(TEXT_DARK);
+    doc.text("INVOICE /", 34, titleY - 4, { characterSpacing: 2.8, stroke: true, fill: false, lineBreak: false });
     doc.restore();
 
-    const metaY = titleY + 70;
+    const metaY = titleY + 50;
     const colHalf = (contentWidth - 20) / 2;
-    doc.font(names.bodyBold).fontSize(9).fillColor(TEXT_DARK).text("Bill to", left, metaY);
-    doc.font(names.bodyBold).fontSize(11).fillColor(TEXT_DARK).text(model.billTo.name, left, metaY + 14, { width: colHalf });
+    const partyLines = [
+      [model.billTo.name, model.billTo.contactName, model.billTo.address, model.billTo.phone],
+      [model.project.name, model.project.detail],
+    ];
+    const partyHeight = Math.max(49, ...partyLines.map((lines) =>
+      lines.reduce<number>((height, line, index) => {
+        if (!line) return height;
+        doc.font(index ? names.body : names.bodyBold).fontSize(index ? type.meta : type.primary);
+        return height + doc.heightOfString(line, { width: colHalf }) + 2;
+      }, 14),
+    ));
+    doc.save().rect(left - 3, metaY - 3, contentWidth + 6, partyHeight + 3).fillOpacity(0.42).fill("#FFFFFF").restore();
+    doc.font(names.bodyBold).fontSize(type.label).fillColor(TEXT_DARK).text("BILL TO", left, metaY);
+    doc.font(names.bodyBold).fontSize(type.primary).fillColor(TEXT_DARK).text(model.billTo.name, left, metaY + 14, { width: colHalf });
     if (model.billTo.contactName) {
       doc.font(names.body).fontSize(9).fillColor(TEXT_MUTED).text(model.billTo.contactName, left, doc.y + 1, { width: colHalf });
     }
@@ -644,137 +753,169 @@ function renderParataxisPdf(
     const leftBlockBottom = doc.y;
 
     const projX = left + colHalf + 20;
-    doc.font(names.bodyBold).fontSize(9).fillColor(TEXT_DARK).text("Project", projX, metaY);
-    doc.font(names.bodyBold).fontSize(11).fillColor(TEXT_DARK).text(model.project.name, projX, metaY + 14, { width: colHalf });
+    doc.font(names.bodyBold).fontSize(type.label).fillColor(TEXT_DARK).text("PROJECT", projX, metaY);
+    doc.font(names.bodyBold).fontSize(type.primary).fillColor(TEXT_DARK).text(model.project.name, projX, metaY + 14, { width: colHalf });
     if (model.project.detail) {
-      doc.font(names.body).fontSize(9).fillColor(TEXT_MUTED).text(model.project.detail, projX, doc.y + 2, { width: colHalf });
+      doc.font(names.body).fontSize(type.meta).fillColor(TEXT_DARK).text(model.project.detail, projX, doc.y + 2, { width: colHalf });
     }
     const rightBlockBottom = doc.y;
-    doc.y = Math.max(leftBlockBottom, rightBlockBottom) + 20;
+    doc.y = Math.max(leftBlockBottom, rightBlockBottom, metaY + partyHeight) + 2;
 
     const showQty = model.sections.some((s) => s.rows.some((r) => r.quantity));
     const showUnit = model.sections.some((s) => s.rows.some((r) => r.unit));
-    const showFreq = model.sections.some((s) => s.rows.some((r) => r.freq));
+    const showFreq = model.sections.some((s) => s.rows.some((r) => r.freq || r.freqUnit));
     const showPrice = model.pricingMode === "ITEM";
 
     const cols = {
-      no: { x: left + 6, w: 24 },
-      desc: { x: left + 34, w: 0 },
-      qty: { x: left + 220, w: 34 },
-      unit: { x: left + 258, w: 42 },
-      freq: { x: left + 302, w: 44 },
-      price: { x: left + 348, w: 78 },
-      amount: { x: left + 429, w: contentWidth - 435 },
+      no: { x: left + 12, w: 27 },
+      desc: { x: left + 42, w: 0 },
+      qty: { x: left + 219, w: 34 },
+      unit: { x: left + 272, w: 48 },
+      freq: { x: left + 322, w: 45 },
+      price: { x: left + (showFreq ? 369 : 335), w: showFreq ? 66 : 90 },
+      amount: { x: right - (showPrice ? 96 : 124), w: showPrice ? 90 : 118 },
     };
-    const descEnd = showQty ? cols.qty.x : showUnit ? cols.unit.x : showFreq ? cols.freq.x : showPrice ? cols.price.x : cols.amount.x;
+    const descEnd = showQty ? cols.qty.x : showUnit ? cols.unit.x : showFreq ? cols.freq.x : cols.price.x;
     cols.desc.w = descEnd - cols.desc.x - 10;
 
     const drawTableHeader = () => {
       ensureSpace(28);
       const y = doc.y;
-      doc.save().rect(0, y, pageWidth, 22).fill(model.issuer.accentColor).restore();
-      doc.font(names.bodyBold).fontSize(8.5).fillColor(TEXT_DARK);
-      const ty = y + 7;
-      doc.text("No", cols.no.x, ty, { width: cols.no.w, lineBreak: false });
-      doc.text("Description", cols.desc.x, ty, { width: cols.desc.w, lineBreak: false });
-      if (showQty) doc.text("Qty", cols.qty.x, ty, { width: cols.qty.w, align: "right", lineBreak: false });
-      if (showUnit) doc.text("Unit", cols.unit.x, ty, { width: cols.unit.w, lineBreak: false });
-      if (showFreq) doc.text("Freq", cols.freq.x, ty, { width: cols.freq.w, align: "right", lineBreak: false });
-      if (showPrice) doc.text("Unit Price", cols.price.x, ty, { width: cols.price.w, align: "right", lineBreak: false });
-      doc.text("Amount", cols.amount.x, ty, { width: cols.amount.w, align: "right", lineBreak: false });
-      doc.y = y + 26;
+      doc.save().rect(left - 3, y, contentWidth + 6, 20).fill(TABLE_LIME).restore();
+      doc.font(names.bodyBold).fontSize(type.heading).fillColor(TEXT_DARK);
+      const ty = y + 4;
+      doc.text("NO", cols.no.x, ty, { width: cols.no.w, lineBreak: false });
+      doc.text("DESCRIPTION", cols.desc.x, ty, { width: cols.desc.w, lineBreak: false });
+      if (showQty) doc.text("QTY", cols.qty.x, ty, { width: cols.qty.w, align: "right", lineBreak: false });
+      if (showUnit) doc.text("UNIT", cols.unit.x, ty, { width: cols.unit.w, lineBreak: false });
+      if (showFreq) doc.text("FREQ", cols.freq.x, ty, { width: cols.freq.w, align: "right", lineBreak: false });
+      doc.text("UNIT PRICE", cols.price.x, ty, { width: cols.price.w, align: showPrice ? "right" : "center", lineBreak: false });
+      doc.text("AMOUNT", cols.amount.x, ty, { width: cols.amount.w, align: showPrice ? "right" : "center", lineBreak: false });
+      doc.y = y + 20;
     };
 
-    drawTableHeader();
-
-    const ensureTableSpace = (needed: number) => {
-      if (doc.y + needed > pageBottom) {
-        doc.addPage();
-        doc.y = MARGIN;
-        drawTableHeader();
-        return true;
-      }
-      return false;
-    };
-
-    for (const section of model.sections) {
-      doc.font(names.bodyBold).fontSize(9);
-      const titleWidth = cols.amount.x - cols.desc.x - 6;
-      ensureTableSpace(doc.heightOfString(section.title, { width: titleWidth }) + 20);
-      const secY = doc.y + 4;
-      doc.font(names.bodyBold).fontSize(9).fillColor(TEXT_DARK);
-      doc.text(section.numberLabel, cols.no.x, secY, { width: cols.no.w });
-      doc.text(section.title, cols.desc.x, secY, { width: titleWidth });
-      const titleBottom = doc.y;
-      if (section.sectionAmount) {
-        doc.fontSize(7).text(section.sectionAmount, cols.amount.x, secY, { width: cols.amount.w, align: "right", lineBreak: false });
-      }
-      doc.y = Math.max(titleBottom + 4, secY + 16);
-
-      for (const row of section.rows) {
-        doc.font(names.body).fontSize(9);
-        const descH = doc.heightOfString(row.description, { width: cols.desc.w });
-        const rowH = Math.max(descH + 8, 20);
-        ensureTableSpace(rowH + 4);
-        const ry = doc.y + 3;
-        doc.fillColor(TEXT_DARK).font(names.body).fontSize(9);
-        doc.text(row.description, cols.desc.x, ry, { width: cols.desc.w });
-        if (showQty && row.quantity) doc.text(row.quantity, cols.qty.x, ry, { width: cols.qty.w, align: "right", lineBreak: false });
-        if (showUnit && row.unit) doc.text(row.unit, cols.unit.x, ry, { width: cols.unit.w, lineBreak: false });
-        if (showFreq && row.freq) {
-          const freqLabel = [row.freq, row.freqUnit].filter(Boolean).join(" ");
-          doc.text(freqLabel, cols.freq.x, ry, { width: cols.freq.w, align: "right", lineBreak: false });
-        }
-        if (showPrice) doc.fontSize(7).text(row.unitPrice, cols.price.x, ry, { width: cols.price.w, align: "right", lineBreak: false });
-        doc.font(names.bodyBold).fontSize(7).text(row.amount, cols.amount.x, ry, { width: cols.amount.w, align: "right", lineBreak: false });
-        doc.y = ry + rowH - 1;
-      }
-      doc.y += 4;
-    }
-
-    // Totals block (no PPN/TAX row per refinement v2 §3.4)
-    const adjRows = Number(!!model.discount) + Number(!!model.tax);
-    const rowsH = 12 + 18 + adjRows * 16 + 8;
-    const limeH = 36;
-    ensureSpace(rowsH + limeH + 20);
-    const bandTop = doc.y + 10;
-    // Reserve enough space for the largest supported whole-IDR totals.
-    doc.font(names.bodyBold).fontSize(13);
-    const totalWidth = doc.widthOfString(model.total) + LIME_WIDTH + 12;
-    const totalsX = right - Math.max(TOTALS_WIDTH, totalWidth);
-    const valueW = right - (totalsX + 100);
-
-    doc.save().rect(0, bandTop, pageWidth, rowsH + limeH).fill(SUBTOTAL_BG).restore();
-
-    let ty = bandTop + 12;
-    doc.font(names.bodyBold).fontSize(9).fillColor(TEXT_DARK);
-    doc.text(model.pricingMode === "PACKAGE" ? "PACKAGE" : "SUBTOTAL", totalsX + 10, ty, { width: 90, lineBreak: false });
-    doc.text(model.subtotal, totalsX + 100, ty, { width: valueW, align: "right", lineBreak: false });
-    ty += 18;
-
-    if (model.discount) {
-      doc.font(names.body).fontSize(9).fillColor(TEXT_MUTED);
-      doc.text("DISCOUNT", totalsX + 10, ty, { width: 90, lineBreak: false });
-      doc.text(`- ${model.discount}`, totalsX + 100, ty, { width: valueW, align: "right", lineBreak: false });
-      ty += 16;
-    }
-
-    if (model.tax && model.vatLabel) {
-      doc.font(names.body).fontSize(9).fillColor(TEXT_DARK);
-      doc.text(model.vatLabel, totalsX + 10, ty, { width: 90, lineBreak: false });
-      doc.text(model.tax, totalsX + 100, ty, { width: valueW, align: "right", lineBreak: false });
-    }
-    const limeY = bandTop + rowsH;
-    doc.save().rect(totalsX, limeY, LIME_WIDTH, limeH).fill(model.issuer.accentColor).restore();
-    doc.font(names.display).fontSize(11).fillColor(TEXT_DARK);
-    doc.text("TOTAL /", totalsX + 10, limeY + 13, { width: LIME_WIDTH - 10, lineBreak: false });
-    doc.font(names.bodyBold).fontSize(13).fillColor(TEXT_DARK);
-    doc.text(model.total, totalsX + LIME_WIDTH + 10, limeY + 11, {
-      width: right - (totalsX + LIME_WIDTH + 10),
-      align: "right",
-      lineBreak: false,
+    const totalsHeight = 52 + (model.discount ? 12 : 0) + (model.tax ? 24 : 0);
+    const sections = model.sections.map((section) => {
+      const titleWidth = cols.price.x - cols.desc.x - 6;
+      doc.font(names.bodyBold).fontSize(type.heading);
+      const heading = doc.heightOfString(section.title, { width: titleWidth }) + 6;
+      doc.font(names.body).fontSize(8);
+      const rows = section.rows.flatMap((item) =>
+        descriptionParts(doc, item.description, cols.desc.w, pageBottom - MARGIN - heading - totalsHeight - 30)
+          .map((description, index) => ({
+            ...item,
+            description,
+            continuation: index > 0,
+          })),
+      ).map((row) => {
+        const frequency = row.continuation ? "" : [row.freq, row.freqUnit].filter(Boolean).join(" ");
+        doc.font(names.body).fontSize(8);
+        const height = Math.max(17,
+          doc.heightOfString(row.description, { width: cols.desc.w }) + 5,
+          row.continuation ? 0 : doc.heightOfString(row.unit, { width: cols.unit.w }) + 5,
+          doc.heightOfString(frequency, { width: cols.freq.w }) + 5);
+        return { row, height, frequency };
+      });
+      return { section, heading, titleWidth, rows };
     });
-    doc.y = limeY + limeH + 16;
+
+    const newTablePage = () => {
+      doc.addPage();
+      doc.y = MARGIN;
+      drawTableHeader();
+    };
+    // Preserve one unbroken background from heading through last detail row.
+    const detailRight = showPrice ? right + 3 : cols.amount.x - 5;
+    const money = (value: string, y: number, column = cols.amount) => {
+      doc.font(names.body).fontSize(9).fillColor(TEXT_DARK);
+      doc.fontSize(Math.min(9, 9 * column.w / doc.widthOfString(value)));
+      doc.text(value, column.x, y, { width: column.w, align: showPrice ? "right" : "center", lineBreak: false });
+    };
+
+    const firstSection = sections[0];
+    const initialReserve = sections.length === 1 && firstSection.rows.length <= 1 ? totalsHeight : 0;
+    if (doc.y + 20 + (firstSection?.heading ?? 0) + (firstSection?.rows[0]?.height ?? 0) + initialReserve > pageBottom) {
+      doc.addPage();
+      doc.y = MARGIN;
+    }
+    drawTableHeader();
+    const packageTop = doc.y;
+    let packageEnd = packageTop;
+    let packagePrinted = false;
+    const finishPackage = () => {
+      if (model.pricingMode === "PACKAGE" && !packagePrinted && packageEnd > packageTop) {
+        money(model.subtotal, (packageTop + packageEnd) / 2 - 5);
+        packagePrinted = true;
+      }
+    };
+
+    for (const [sectionIndex, { section, heading, titleWidth, rows }] of sections.entries()) {
+      const lastSection = sectionIndex === sections.length - 1;
+      const firstHeight = (rows[0]?.height ?? 0) + (lastSection && rows.length <= 1 ? totalsHeight : 0);
+      if (doc.y + heading + firstHeight > pageBottom) {
+        finishPackage();
+        newTablePage();
+      }
+      const start = doc.y;
+      doc.font(names.bodyBold).fontSize(type.heading).fillColor(TEXT_DARK);
+      doc.text(section.numberLabel, cols.no.x, start + 2, { width: cols.no.w });
+      doc.text(section.title, cols.desc.x, start + 2, { width: titleWidth });
+      doc.y = start + heading;
+      let sectionPrinted = false;
+      const finishSection = () => {
+        const end = doc.y;
+        if (model.pricingMode === "SECTION" && !sectionPrinted) {
+          money(section.sectionAmount, (start + end) / 2 - 5);
+          sectionPrinted = true;
+        }
+        packageEnd = end;
+        doc.y = end;
+      };
+
+      for (const [index, { row, height, frequency }] of rows.entries()) {
+        const reserve = lastSection && index === rows.length - 1 ? totalsHeight : 0;
+        if (doc.y + height + reserve > pageBottom) {
+          finishSection();
+          finishPackage();
+          newTablePage();
+        }
+        const y = doc.y + 2;
+        doc.save().rect(left - 3, doc.y, detailRight - left + 3, height).fillOpacity(0.38).fill("#FFFFFF").restore();
+        doc.font(names.body).fontSize(8).fillColor(TEXT_DARK);
+        doc.text(row.description, cols.desc.x, y, { width: cols.desc.w });
+        if (!row.continuation && row.quantity) doc.text(row.quantity, cols.qty.x, y, { width: cols.qty.w, align: "right" });
+        if (!row.continuation && row.unit) doc.text(row.unit, cols.unit.x, y, { width: cols.unit.w });
+        if (frequency) doc.text(frequency, cols.freq.x, y, { width: cols.freq.w, align: "right" });
+        if (showPrice && !row.continuation) {
+          money(row.unitPrice, y, cols.price);
+          money(row.amount, y);
+        }
+        doc.y = y + height - 2;
+      }
+      finishSection();
+    }
+    const bandTop = doc.y;
+    finishPackage();
+    const totalsX = right - TOTALS_WIDTH;
+    let ty = bandTop + 2;
+    const summary = (label: string, value: string) => {
+      doc.font(names.bodyBold).fontSize(type.heading).fillColor(TEXT_DARK);
+      doc.text(label, totalsX, ty, { width: LIME_WIDTH, align: "right", lineBreak: false });
+      doc.text(value, totalsX + LIME_WIDTH, ty, { width: TOTALS_WIDTH - LIME_WIDTH - 4, align: "right", lineBreak: false });
+      ty += 12;
+    };
+    summary("SUBTOTAL", model.subtotal);
+    if (model.discount) summary("DISCOUNT", `- ${model.discount}`);
+    if (model.tax && model.vatLabel) {
+      summary("VAT (%)", model.vatLabel.replace(/^VAT /, ""));
+      summary("VAT AMOUNT", model.tax);
+    }
+    doc.save().rect(totalsX, ty, TOTALS_WIDTH + 1, 34).fill(TOTAL_LIME).restore();
+    doc.font(names.bodyBold).fontSize(type.total).fillColor(TEXT_DARK);
+    doc.text("TOTAL /", totalsX, ty + 8, { width: 128, align: "right", lineBreak: false });
+    doc.fontSize(Math.min(type.total, type.total * 131 / doc.widthOfString(model.total)));
+    doc.text(model.total, totalsX + LIME_WIDTH, ty + 8, { width: 131, align: "right", lineBreak: false });
+    doc.y = ty + 38;
 
     if (model.notes) {
       ensureSpace(45);
@@ -783,9 +924,6 @@ function renderParataxisPdf(
       doc.y += 14;
     }
 
-    ensureSpace(135);
-    const payTop = doc.y + 8;
-    doc.font(names.display).fontSize(10).fillColor(TEXT_DARK).text("PAYMENT INSTRUCTION /", left, payTop, { lineBreak: false });
     const payRows: Array<[string, string]> = [
       ["BANK", model.payment.bankName],
       ["ACCOUNT NO", model.payment.accountNumber],
@@ -794,12 +932,18 @@ function renderParataxisPdf(
     if (model.payment.dueDate) payRows.push(["PAYMENT DUE", model.payment.dueDate]);
     if (model.issuer.contactPhone) payRows.push(["FOR INFO", model.issuer.contactPhone]);
 
-    let py = payTop + 20;
+    doc.font(names.body).fontSize(type.payment);
+    const paymentHeight = payRows.reduce((height, [, value]) =>
+      height + doc.heightOfString(value, { width: 195 }) + 1, 30);
+    ensureSpace(Math.max(84, paymentHeight) + 66);
+    const payTop = doc.y + 8;
+    doc.font(names.bodyBold).fontSize(type.label).fillColor(TEXT_DARK).text("PAYMENT INSTRUCTION /", left, payTop, { lineBreak: false });
+    let py = payTop + 15;
     for (const [label, value] of payRows) {
-      if (label === "FOR INFO") py += 8;
-      doc.font(names.body).fontSize(8.5).fillColor(TEXT_DARK).text(label, left, py, { width: 85, lineBreak: false });
-      doc.font(names.body).fontSize(8.5).fillColor(TEXT_DARK).text(value, left + 90, py, { width: 195 });
-      py += 15;
+      if (label === "FOR INFO") py += 10;
+      doc.font(names.body).fontSize(type.payment).fillColor(TEXT_DARK).text(label, left, py, { width: 76, lineBreak: false });
+      doc.font(names.body).fontSize(type.payment).fillColor(TEXT_DARK).text(value, left + 79, py, { width: 195 });
+      py = doc.y + 1;
     }
 
     const sigBoxX = right - 120;
@@ -812,9 +956,9 @@ function renderParataxisPdf(
     }
 
     doc.page.margins.bottom = 0;
-    const footerBoxW = model.issuer.footerWidth;
-    const footerBoxH = model.issuer.footerHeight;
-    const footerTop = doc.page.height - 82;
+    const footerBoxW = 197;
+    const footerBoxH = 19;
+    const footerTop = Math.max(549, py + 22, payTop + 84);
     if (isSupportedImage(images.footer)) {
       try {
         doc.image(images.footer, (pageWidth - footerBoxW) / 2, footerTop, {
@@ -835,9 +979,11 @@ function renderParataxisPdf(
 
     if (model.issuer.website) {
       doc.font(names.mono).fontSize(8).fillColor(TEXT_MUTED)
-        .text(model.issuer.website.toUpperCase(), right - 200, doc.page.height - 34, { width: 200, align: "right", lineBreak: false });
+        .text(model.issuer.website.toUpperCase(), right - 200, footerTop + 24, { width: 200, align: "right", lineBreak: false });
     }
 
+    const paperEnd = Math.max(597, footerTop + 45);
+    if (paperEnd < 811) doc.rect(20, paperEnd, 554, 811 - paperEnd).fill("#FFFFFF");
     doc.end();
   });
 }

@@ -165,6 +165,7 @@ function TemplateSettingsCard({ issuer, onSaved }: { issuer: IssuerDto; onSaved:
     void api<SequenceDto>(`admin/invoices/next-number?issuerId=${encodeURIComponent(issuer.id)}`, "GET", undefined, controller.signal)
       .then(({ data }) => {
         if (controller.signal.aborted) return;
+        setLookupFailed(false);
         setBaseline(data);
         setNumberPrefix(data.numberPrefix);
         setNextNumber(String(data.nextNumber));
