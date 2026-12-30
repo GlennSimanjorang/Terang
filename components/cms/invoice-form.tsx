@@ -1,9 +1,12 @@
 "use client";
 
+import { Icon } from "./icons";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, CmsError, Feedback, PendingButton, useConfirm, useLanguage, useToast, useUnsaved } from "./core";
 import type { IssuerDto } from "./invoice-masters";
 import { InvoicePreview } from "./invoice-preview";
+import { RowActionMenu } from "./row-action-menu";
 import { invoiceInputSchema } from "@/lib/server/invoice-schemas";
 import { formatRupiah } from "@/lib/server/invoice-format";
 import { hasLegacyBilling, grossUp, lineAmount, todayIso } from "@/lib/server/invoice-math";
@@ -119,7 +122,7 @@ function reorder<T>(rows: T[], index: number, delta: number) {
 }
 
 type UndoEntry =
-  | { message: string; kind: "section"; index: number; section: SectionDraft }
+  | { message: string; kind: "section"; index: number; section: SectionDraft; sectionKey: string; wasCollapsed: boolean }
   | { message: string; kind: "item"; sectionIndex: number; index: number; item: ItemDraft }
   | { message: string; kind: "spec"; groupId: number; index: number; spec: SpecDraft };
 
@@ -137,12 +140,14 @@ function RupiahInput({
   placeholder,
   invalid,
   describedBy,
+  path,
 }: {
   id?: string;
   value: string;
   onChange: (nextNumeric: string) => void;
   required?: boolean;
   placeholder?: string;
+  path?: string;
   invalid?: boolean;
   describedBy?: string;
 }) {
@@ -154,6 +159,7 @@ function RupiahInput({
       required={required}
       value={formatRupiahInput(value)}
       placeholder={placeholder}
+      data-path={path}
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
       onFocus={(e) => e.currentTarget.select()}
@@ -220,6 +226,29 @@ function fieldPathToId(formId: string, path: string): string | undefined {
   return undefined;
 }
 
+const actionPaths = {
+  up: "M12 20V4m-7 7 7-7 7 7",
+  down: "M12 4v16m-7-7 7 7 7-7",
+  remove: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+  expand: "M5 9l7 7 7-7",
+  collapse: "M5 15l7-7 7 7",
+  add: "M5 12h14M12 5v14",
+};
+
+function ItemAction({ icon, label, ...props }: {
+  icon: keyof typeof actionPaths;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  "aria-expanded"?: boolean;
+}) {
+  return <button type="button" className={icon === "add" ? "cms-button invoice-add" : "cms-icon-button invoice-action"}
+    data-action={icon} aria-label={label} title={label} {...props}>
+    <Icon path={actionPaths[icon]} size={17} />
+    {icon === "add" && label}
+  </button>;
+}
+
 export function InvoiceForm({
   invoice,
   onSaved,
@@ -236,11 +265,11 @@ export function InvoiceForm({
   type Step = "info" | "billing" | "equipment" | "review";
   const [active, setActive] = useState<Step>("info");
   const [visited, setVisited] = useState<Step[]>([]);
-  const [issue, setIssue] = useState("");
   const editor = useRef<HTMLDivElement>(null);
-  const invalid = useRef<HTMLElement | null>(null);
 
   const [mobilePane, setMobilePane] = useState<"form" | "preview">("form");
+  const [formExpanded, setFormExpanded] = useState(false);
+  const formExpandButton = useRef<HTMLButtonElement>(null);
   const [issuers, setIssuers] = useState<IssuerDto[]>([]);
   const [createTemplate, setCreateTemplate] = useState<InvoiceTemplateKey>("terang");
   const templateKey = invoice?.templateKey ?? createTemplate;
@@ -295,6 +324,11 @@ export function InvoiceForm({
         }))
       : [{ title: "EQUIPMENT", items: [emptyItem()] }],
   );
+  const [sectionKeys, setSectionKeys] = useState<string[]>(() =>
+    Array.from({ length: invoice?.sections.length || 1 }, (_, index) => `section-${index}`),
+  );
+  const nextSectionKey = useRef(sectionKeys.length);
+  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => new Set());
 
   const [groups, setGroups] = useState<EquipmentGroup[]>(() => {
     const result: EquipmentGroup[] = [];
@@ -318,7 +352,10 @@ export function InvoiceForm({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
+  // Draft validity also feeds the PDF and step indicators. Only expose fields
+  // the user left or explicitly asked us to validate.
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [serverFields, setServerFields] = useState<Record<string, string>>({});
   const [undo, setUndo] = useState<UndoEntry | null>(null);
   const snapshot = JSON.stringify({
     templateKey,
@@ -340,7 +377,19 @@ export function InvoiceForm({
   });
   const [baseline, setBaseline] = useState<string>(() => snapshot);
   const dirty = snapshot !== baseline;
-  useUnsaved(dirty && !busy);
+  const router = useRouter();
+  useUnsaved(dirty && !busy, href => requestLeave(() => router.push(href)));
+
+  useEffect(() => {
+    if (!formExpanded) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || document.querySelector(".cms dialog[open]")) return;
+      setFormExpanded(false);
+      requestAnimationFrame(() => formExpandButton.current?.focus({ preventScroll: true }));
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [formExpanded]);
 
   useEffect(() => {
     if (!undo) return;
@@ -382,7 +431,6 @@ export function InvoiceForm({
   }, [invoice, issuerId, issueDate]);
 
   const isTerang = templateKey === "terang";
-  const notesTooLong = isTerang && enabled && normalizedNotes.length > 1000;
 
   const pricingMode = isTerang ? "ITEM" : mode;
   const preserveBilling = !isTerang && invoice && hasLegacyBilling(invoice);
@@ -480,7 +528,7 @@ export function InvoiceForm({
       notes: (isTerang ? enabled && normalizedNotes : notes.trim()) || null,
       sections: sections.map((sec) => ({
         sectionPrice: pricingMode === "SECTION" ? Number(sec.sectionPrice ?? 0) : null,
-        title: sec.title.trim() || "EQUIPMENT",
+        title: sec.title.trim() || (isTerang ? "EQUIPMENT" : ""),
         items: sec.items.map((item) => ({
           description: item.description.trim(),
           quantity: item.quantity.trim() === "" ? null : Number(item.quantity),
@@ -503,18 +551,10 @@ export function InvoiceForm({
     };
   }
 
-  const fieldErrors = new Map<string, string>(Object.entries(clientErrors));
-  if (error instanceof CmsError) {
-    for (const detail of error.details) {
-      if (detail.path && !fieldErrors.has(detail.path)) {
-        fieldErrors.set(detail.path, detail.message);
-      }
-    }
-  }
-
   function moveSection(index: number, delta: -1 | 1) {
     const target = index + delta;
     if (target < 0 || target >= sections.length) return;
+    setSectionKeys((prev) => reorder(prev, index, delta));
     setSections((prev) => {
       const next = [...prev];
       const [moved] = next.splice(index, 1);
@@ -523,29 +563,63 @@ export function InvoiceForm({
     });
   }
 
+  function toggleSection(key: string) {
+    setCollapsedSections((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function collapseAllSections() {
+    setCollapsedSections(new Set(sectionKeys));
+  }
+
+  function expandAllSections() {
+    setCollapsedSections(new Set());
+  }
+
   function moveItem(sIdx: number, iIdx: number, delta: -1 | 1) {
-    setSections((prev) =>
-      prev.map((sec, idx) => {
-        if (idx !== sIdx) return sec;
-        const target = iIdx + delta;
-        if (target < 0 || target >= sec.items.length) return sec;
-        const items = [...sec.items];
-        const [moved] = items.splice(iIdx, 1);
-        items.splice(target, 0, moved);
-        return { ...sec, items };
-      }),
-    );
+    const next = iIdx + delta;
+    const adjacent = next < 0 || next >= sections[sIdx].items.length;
+    const group = adjacent ? sIdx + delta : sIdx;
+    if (!sections[group] || (adjacent && !isTerang)) return;
+    const index = adjacent ? (delta > 0 ? 0 : sections[group].items.length - 1) : next;
+    setSections(previous => {
+      const copy = previous.map(section => ({ ...section, items: [...section.items] }));
+      const item = copy[sIdx].items[iIdx];
+      copy[sIdx].items[iIdx] = copy[group].items[index];
+      copy[group].items[index] = item;
+      return copy;
+    });
   }
 
   function removeSection(index: number) {
     if (preserveBilling || sections.length <= 1) return;
     const section = sections[index];
+    const sectionKey = sectionKeys[index];
+    const wasCollapsed = collapsedSections.has(sectionKey);
     const remove = () => {
-      setUndo({ message: t("Bagian dihapus.", "Section removed."), kind: "section", index, section });
-      setSections(previous => previous.filter(row => row !== section));
+      setUndo({ message: isTerang ? t("Item dihapus.", "Item removed.") : t("Bagian dihapus.", "Section removed."), kind: "section", index, section, sectionKey, wasCollapsed });
+      setSections(previous => previous.filter((_, sectionIndex) => sectionIndex !== index));
+      setSectionKeys((previous) => previous.filter((_, sectionIndex) => sectionIndex !== index));
+      setCollapsedSections((previous) => {
+        const next = new Set(previous);
+        next.delete(sectionKey);
+        return next;
+      });
     };
-    const populated = Number(section.sectionPrice) > 0 || section.items.some(item =>
-      item.description.trim() || Number(item.unitPrice) > 0 || item.quantity !== "1" ||
+    if (isTerang) {
+      confirmNeutral({
+        title: t("Hapus item?", "Remove item?"),
+        description: section.items[0].description || t("Item akan dihapus.", "This item will be removed."),
+        label: t("Hapus item", "Remove item"),
+      }, remove);
+      return;
+    }
+    const populated = section.title.trim() || section.items.length > 1 || Number(section.sectionPrice ?? 0) !== 0 || section.items.some(item =>
+      item.description.trim() || Number(item.unitPrice) !== 0 || item.quantity !== "1" ||
       item.freq !== "1" || item.unit !== "Unit" || item.freqUnit !== "Day");
     if (!populated) return remove();
     confirmNeutral({
@@ -557,7 +631,11 @@ export function InvoiceForm({
 
   function removeItem(sIdx: number, iIdx: number) {
     const section = sections[sIdx];
-    if (!section || section.items.length <= 1) return;
+    if (!section) return;
+    if (section.items.length <= 1) {
+      if (isTerang && sections.length > 1) removeSection(sIdx);
+      return;
+    }
     setUndo({
       message: t("Item dihapus.", "Item removed."),
       kind: "item",
@@ -611,6 +689,17 @@ export function InvoiceForm({
         next.splice(Math.min(entry.index, next.length), 0, entry.section);
         return next;
       });
+      setSectionKeys((prev) => {
+        const next = [...prev];
+        next.splice(Math.min(entry.index, next.length), 0, entry.sectionKey);
+        return next;
+      });
+      setCollapsedSections((previous) => {
+        const next = new Set(previous);
+        if (entry.wasCollapsed) next.add(entry.sectionKey);
+        else next.delete(entry.sectionKey);
+        return next;
+      });
       return;
     }
     if (entry.kind === "spec") {
@@ -631,20 +720,21 @@ export function InvoiceForm({
     );
   }
 
-  function requestCancel() {
+  function requestLeave(proceed: () => void) {
     if (!dirty || busy) {
-      onCancel();
+      proceed();
       return;
     }
     confirmNeutral(
       {
         title: t("Buang perubahan yang belum disimpan?", "Discard unsaved changes?"),
         description: t("Semua perubahan pada invoice ini akan hilang.", "All changes to this invoice will be lost."),
+        cancelLabel: t("Lanjutkan mengedit", "Keep Editing"),
         label: t("Buang Perubahan", "Discard Changes"),
       },
       () => {
         setBaseline(snapshot);
-        onCancel();
+        proceed();
       },
     );
   }
@@ -656,19 +746,99 @@ export function InvoiceForm({
   const labels = {
     info: t("Informasi", "Information"),
     billing: t("Rincian Tagihan", "Billing details"),
-    equipment: "Equipment",
-    review: "Review",
+    equipment: t("Peralatan", "Equipment"),
+    review: t("Tinjauan", "Review"),
   };
   const steps: Step[] = isTerang ? ["info", "billing", "equipment", "review"] : ["info", "billing", "review"];
+  const dateLabel = (value: string) => value ? new Date(value + "T00:00:00Z").toLocaleDateString(t("id-ID","en-GB"), {dateStyle:"medium", timeZone:"UTC"}) : "-";
   const current = steps.indexOf(active);
   const draft = invoicePayload();
   const issues = invoiceInputSchema.safeParse(draft).error?.issues ?? [];
   const problems = new Map<string, string>();
-  for (const item of issues) problems.set(item.path.join("."), item.message);
+  const prompts: Record<string, string> = {
+    "customer.name": t("Isi nama pelanggan.", "Enter the customer name."),
+    issueDate: t("Isi tanggal invoice.", "Enter the invoice date."),
+    projectName: t("Isi nama acara.", "Enter the event name."),
+    title: t("Isi judul bagian.", "Enter a section title."),
+    description: t("Isi deskripsi item.", "Enter an item description."),
+    dueDate: t("Periksa tanggal jatuh tempo.", "Check the due date."),
+    projectDate: t("Periksa tanggal acara.", "Check the event date."),
+    projectEndDate: t("Periksa tanggal akhir.", "Check the end date."),
+    unitPrice: t("Periksa harga satuan.", "Check the unit price."),
+    sectionPrice: t("Periksa harga bagian.", "Check the section price."),
+    packagePrice: t("Periksa harga paket.", "Check the package price."),
+    unit: t("Periksa satuan.", "Check the unit."),
+    freqUnit: t("Periksa satuan frekuensi.", "Check the frequency unit."),
+    category: t("Periksa kategori.", "Check the category."),
+    notes: t("Batasi catatan hingga 1000 karakter.", "Limit notes to 1000 characters."),
+    quantity: t("Periksa jumlah item.", "Check the quantity."),
+    freq: t("Periksa frekuensi.", "Check the frequency."),
+    name: t("Isi nama alat.", "Enter the equipment name."),
+    vatBps: t("Periksa tarif PPN.", "Check the VAT rate."),
+  };
+  const missing = new Set(["customer.name", "projectName", "description", "title"]);
+  let blocked = false;
+  for (const item of issues) {
+    const path = item.path.join(".");
+    const key = Object.hasOwn(prompts, path) ? path : String(item.path.at(-1));
+    if (item.code !== "too_small" || !missing.has(key)) blocked = true;
+    problems.set(path, prompts[key] ?? t("Periksa nilai pada kolom ini.", "Check the value in this field."));
+  }
+  if (dueDate && dueDate < issueDate) {
+    problems.set("dueDate", t("Tanggal jatuh tempo mendahului tanggal invoice.", "Due date cannot precede the invoice date."));
+    blocked = true;
+  }
   if (range && (!projectDate || !endDate || endDate < projectDate)) {
+    blocked = true;
     problems.set(projectDate ? "projectEndDate" : "projectDate", t("Periksa rentang tanggal.", "Check date range."));
   }
-  if (!previewTotals) problems.set("vatBps", t("Periksa harga dan VAT.", "Check prices and VAT."));
+  if (!previewTotals) {
+    blocked = true;
+    const pricePath = applyVat && !Number.isFinite(vatBps) ? "vatBps"
+      : pricingMode === "PACKAGE" ? "packagePrice"
+      : pricingMode === "SECTION" ? "sections.0.sectionPrice" : "sections.0.items.0.unitPrice";
+    const hasPriceError = Array.from(problems.keys()).some(path =>
+      /(?:^|\.)(quantity|freq|vatBps|unitPrice|sectionPrice|packagePrice)$/.test(path));
+    if (!hasPriceError) problems.set(pricePath, t("Periksa harga dan VAT.", "Check prices and VAT."));
+  }
+
+  const fieldErrors = new Map<string, string>(Object.entries(serverFields));
+  for (const [path, message] of problems) {
+    if (checked.has(path)) fieldErrors.set(path, message);
+  }
+
+  function fieldId(path: string) {
+    return formId + "-issue-" + path.replaceAll(".", "-") + "-error";
+  }
+
+  function attributes(path: string) {
+    const invalid = fieldErrors.has(path);
+    return {
+      "data-path": path,
+      "aria-invalid": invalid || undefined,
+      "aria-describedby": invalid ? fieldId(path) : undefined,
+    };
+  }
+
+  function fieldIssue(path: string) {
+    const message = fieldErrors.get(path);
+    return message && <span id={fieldId(path)} className="invoice-field-description">{message}</span>;
+  }
+
+  function contextLabel(path: string) {
+    const [root, a, , b] = path.split(".");
+    if (root === "sections" && a != null) {
+      const item = b != null ? Number(b) + 1 : null;
+      const preceding = sections.slice(0, Number(a)).reduce((total, section) => total + section.items.length, 0);
+      const group = isTerang ? "" : t("Bagian ", "Section ") + (Number(a) + 1);
+      const row = item && (t("Item ", "Item ") + (isTerang ? preceding + item : item));
+      return [group, row].filter(Boolean).join(" / ");
+    }
+    if (root === "specs" && a != null) {
+      return t("Alat ", "Equipment ") + (Number(a) + 1);
+    }
+    return labels[sectionFor(path)];
+  }
 
   function sectionFor(path: string): Step {
     const root = path.split(".")[0];
@@ -677,66 +847,76 @@ export function InvoiceForm({
     return "info";
   }
 
-  const incompleteSteps = new Set(Array.from(problems.keys(), sectionFor));
-  if (!preserveBilling && (!isTerang || sections.length > 1) && sections.some(section => !section.title.trim())) incompleteSteps.add("billing");
+  const incompleteSteps = new Set(Array.from(new Set([...problems.keys(), ...fieldErrors.keys()]), sectionFor));
+  if (!preserveBilling && !isTerang && sections.some(section => !section.title.trim())) incompleteSteps.add("billing");
 
   function navigate(step: Step) {
     setVisited(previous => Array.from(new Set([...previous, active, step])));
     setActive(step);
     setMobilePane("form");
     window.requestAnimationFrame(() => {
-      editor.current?.scrollTo(0, 0);
       editor.current?.focus({ preventScroll: true });
     });
   }
 
-  function reveal(path: string, message: string, control?: HTMLElement) {
+  function reveal(path: string, control?: HTMLElement) {
     const step = sectionFor(path);
+    const sectionPath = /^sections\.(\d+)(?:\.|$)/.exec(path);
+    const sectionKey = sectionPath ? sectionKeys[Number(sectionPath[1])] : undefined;
+    if (sectionKey) {
+      setCollapsedSections((previous) => {
+        if (!previous.has(sectionKey)) return previous;
+        const next = new Set(previous);
+        next.delete(sectionKey);
+        return next;
+      });
+    }
     if (step === "equipment") setCollapsed([]);
-    invalid.current?.removeAttribute("aria-invalid");
-    invalid.current?.removeAttribute("aria-errormessage");
-    setIssue(message);
     navigate(step);
     requestAnimationFrame(() => {
-      invalid.current?.removeAttribute("data-invalid");
       const panel = document.getElementById(formId + "-" + step);
-      const id = path === "notes" && isTerang ? formId + "-notes-count" : fieldPathToId(formId, path);
+      const id = fieldPathToId(formId, path);
       const mapped = id ? document.getElementById(id) : null;
       const target = control ?? (mapped?.matches(":disabled") ? null : mapped) ??
         Array.from(panel?.querySelectorAll<HTMLElement>("[data-path]") ?? []).find(node => node.dataset.path === path) ??
         panel?.querySelector<HTMLElement>("input:enabled, textarea:enabled, select:enabled") ?? panel;
       if (!target) return;
-      invalid.current = target;
-      target.dataset.invalid = "true";
-      target.setAttribute("aria-invalid", "true");
-      target.setAttribute("aria-errormessage", formId + "-validation");
-      target.scrollIntoView({ block: "center", inline: "nearest" });
       target.focus({ preventScroll: true });
     });
+  }
+
+  function validateStep(step?: Step) {
+    const form = editor.current?.closest("form");
+    const failures = new Map(Array.from(problems).filter(([path]) => !step || sectionFor(path) === step));
+    const scope = step ? form?.querySelector<HTMLElement>(`[data-step="${step}"]`) : form;
+    const invalid = scope?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+      "input:invalid, textarea:invalid, select:invalid",
+    );
+    for (const control of invalid ?? []) {
+      const path = control.dataset.path ?? (control.id.endsWith("-issueDate") ? "issueDate" : "");
+      if (path && !failures.has(path)) failures.set(path, prompts[path] ?? t("Periksa kolom ini.", "Check this field."));
+    }
+    setChecked(previous => new Set([...previous, ...failures.keys()]));
+    const first = failures.keys().next().value;
+    if (first) {
+      reveal(first);
+      return false;
+    }
+    const fallback = invalid?.[0];
+    if (fallback) {
+      const path = fallback.closest<HTMLElement>("[data-step]")?.dataset.step === "billing" ? "sections" : "customer.name";
+      setServerFields({ [path]: t("Periksa kolom wajib ini.", "Check this required field.") });
+      reveal(path, fallback);
+      return false;
+    }
+    return true;
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (submitting.current || active !== "review") return;
     setError(undefined);
-    const form = event.currentTarget as HTMLFormElement;
-    const first = form.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
-      "input:invalid, textarea:invalid, select:invalid",
-    );
-    const failure = problems.entries().next().value;
-    const panel = first?.closest<HTMLElement>("[data-step]");
-    const step = panel?.dataset.step as Step;
-    setClientErrors(Object.fromEntries(problems));
-    if (failure && (!first || steps.indexOf(sectionFor(failure[0])) < steps.indexOf(step))) {
-      reveal(failure[0], failure[1]);
-      return;
-    }
-    if (first) {
-      const path = first.dataset.path ?? (step === "billing" ? "sections" : step === "equipment" ? "specs" : "customer.name");
-      reveal(path, first.validationMessage, first);
-      return;
-    }
-    setClientErrors({});
+    if (!validateStep()) return;
     submitting.current = true;
     setBusy(true);
     try {
@@ -746,15 +926,22 @@ export function InvoiceForm({
         ? await api<InvoiceDto>(`admin/invoices/${encodeURIComponent(invoice.id)}`, "PUT", { ...payload, revision: originalRevision })
         : await api<InvoiceDto>("admin/invoices", "POST", { ...payload, submissionId: submission.current });
       notify(invoice ? t("Perubahan invoice disimpan.", "Invoice updated.") : t("Invoice berhasil disimpan.", "Invoice saved."));
+      setBaseline(snapshot);
       onSaved(res.data);
     } catch (reason) {
       const uncertain = !invoice && submission.current &&
         (!(reason instanceof CmsError) || reason.status >= 500 || reason.status === 408 || reason.status < 400);
-      setError(uncertain ? new CmsError(0, "INVOICE_CREATE_UNCERTAIN", "") : reason);
+      const fieldFailure = reason instanceof CmsError && reason.details.some(entry => entry.path);
+      if (uncertain) setError(new CmsError(0, "INVOICE_CREATE_UNCERTAIN", ""));
+      else if (!fieldFailure) setError(reason);
       setMobilePane("form");
       if (reason instanceof CmsError) {
         const detail = reason.details.find(entry => entry.path);
-        if (detail?.path) reveal(detail.path, detail.message);
+        if (detail?.path) {
+          const path = detail.path;
+          setServerFields({ [path]: problems.get(path) ?? prompts[path] ?? t("Periksa nilai ini.", "Check this value.") });
+          reveal(path);
+        }
       }
     } finally {
       submitting.current = false;
@@ -763,27 +950,47 @@ export function InvoiceForm({
   }
 
   return (
-    <div className="cms-invoice-builder" data-mobile-pane={mobilePane}>
+    <div className="cms-invoice-builder" data-mobile-pane={mobilePane} data-form-expanded={formExpanded}>
       <div className="cms-invoice-mobile-switch" role="tablist" aria-label={t("Mode tampilan", "View mode")}>
         <button type="button" role="tab" aria-selected={mobilePane === "form"} onClick={() => setMobilePane("form")}>
           Form
         </button>
         <button type="button" role="tab" aria-selected={mobilePane === "preview"} onClick={() => setMobilePane("preview")}>
-          Preview PDF
+          {t("Pratinjau PDF", "PDF Preview")}
         </button>
       </div>
 
-      <div className="cms-invoice-split">
-        <form noValidate onSubmit={submit} className="cms-panel cms-invoice-form" onChange={() => {
-          setVisited(previous => previous.includes(active) ? previous : [...previous, active]);
-          setIssue("");
-          setClientErrors({});
-          invalid.current?.removeAttribute("data-invalid");
-          invalid.current?.removeAttribute("aria-invalid");
-          invalid.current?.removeAttribute("aria-errormessage");
-        }}>
+      <div className="cms-invoice-split" id={formId + "-split"}>
+        <form noValidate onSubmit={submit} className="cms-panel cms-invoice-form"
+          onBlur={event => {
+            const path = event.target instanceof HTMLElement ? event.target.dataset.path : undefined;
+            if (path && problems.has(path)) setChecked(previous => new Set(previous).add(path));
+          }}
+          onChange={event => {
+            // An earlier validation attempt no longer applies once the field
+            // was corrected. A fresh edit gets another blur before feedback.
+            const path = event.target instanceof HTMLElement ? event.target.dataset.path : undefined;
+            if (path && checked.has(path) && !problems.has(path)) {
+              setChecked(previous => {
+                const next = new Set(previous);
+                next.delete(path);
+                return next;
+              });
+            }
+            setVisited(previous => previous.includes(active) ? previous : [...previous, active]);
+            setError(undefined);
+            setServerFields({});
+          }}>
           <header>
-            <strong>{invoice ? t("Edit Invoice", "Edit Invoice") : t("Buat Invoice", "Create Invoice")} &middot; {templateKey.toUpperCase()}</strong>
+            <div className="cms-invoice-form-headline">
+              <strong>{invoice ? t("Ubah Invoice", "Edit Invoice") : t("Buat Invoice", "Create Invoice")} &middot; {templateKey.toUpperCase()}</strong>
+              <button type="button" ref={formExpandButton} className="cms-button cms-invoice-form-expand"
+                aria-expanded={formExpanded} aria-controls={formId + "-split"}
+                aria-label={formExpanded ? t("Tutup form lebar", "Close expanded form") : t("Perluas form", "Expand form")}
+                onClick={() => setFormExpanded((expanded) => !expanded)}>
+                {formExpanded ? t("Kembalikan", "Restore") : t("Perluas", "Expand")}
+              </button>
+            </div>
             <nav className="invoice-steps" aria-label={t("Bagian invoice", "Invoice sections")}>
               {steps.map(step => {
                 const incomplete = incompleteSteps.has(step);
@@ -817,13 +1024,12 @@ export function InvoiceForm({
                       </p>
                     )}
                     <div
-                      id={`${formId}-issuerId`}
+                      id={`${formId}-issuerId`} {...attributes("issuerId")}
                       className="cms-invoice-template-picker"
                       role="radiogroup"
                       aria-label={t("Pilih template", "Choose template")}
                       aria-required="true"
-                      aria-invalid={fieldErrors.has("issuerId") || undefined}
-                      aria-describedby={fieldErrors.has("issuerId") ? `${formId}-issuerId-err` : undefined}
+
                       tabIndex={-1}
                     >
                     {issuers.map((iss) => {
@@ -858,9 +1064,7 @@ export function InvoiceForm({
                     </div>
                   </>
                 )}
-                {fieldErrors.get("issuerId") && (
-                  <small role="alert" id={`${formId}-issuerId-err`} className="cms-field-issue">{fieldErrors.get("issuerId")}</small>
-                )}
+                {fieldIssue("issuerId")}
               </fieldset>
 
               {/* Invoice Number & Dates */}
@@ -885,28 +1089,29 @@ export function InvoiceForm({
                             : t("Memuat nomor…", "Loading number…")}
                       </small>
                     )}
-                    {fieldErrors.get("number") && (
-                      <small role="alert" className="cms-field-issue">{fieldErrors.get("number")}</small>
-                    )}
+                    {fieldIssue("number")}
                   </label>
                   <label className="cms-field">
                     <span>{t("Tanggal Invoice *", "Invoice Date *")}</span>
                     <input
-                      id={`${formId}-issueDate`}
+                      id={`${formId}-issueDate`} {...attributes("issueDate")}
                       type="date"
                       required
                       value={issueDate}
                       onChange={(e) => handleIssueDateChange(e.target.value)}
                     />
+                    {fieldIssue("issueDate")}
                   </label>
                   <label className="cms-field">
                     <span>{t("Tgl Jatuh Tempo", "Due Date")}</span>
                     <input
-                      id={`${formId}-dueDate`}
+                      id={`${formId}-dueDate`} {...attributes("dueDate")}
                       type="date"
+
                       value={dueDate}
                       onChange={(e) => setDueDate(e.target.value)}
                     />
+                    {fieldIssue("dueDate")}
                   </label>
                 </div>
               </fieldset>
@@ -918,17 +1123,15 @@ export function InvoiceForm({
                   <label className="cms-field">
                     <span>{t("Nama Perusahaan *", "Company Name *")}</span>
                     <input
-                      id={`${formId}-customer-name`}
+                      id={`${formId}-customer-name`} {...attributes("customer.name")}
                       required
                       maxLength={160}
                       value={customerName}
-                      aria-invalid={fieldErrors.has("customer.name") || undefined}
+
                       onChange={(e) => setCustomerName(e.target.value)}
                       placeholder={t("PT Contoh Nusantara", "Company name")}
                     />
-                    {fieldErrors.get("customer.name") && (
-                      <small role="alert" className="cms-field-issue">{fieldErrors.get("customer.name")}</small>
-                    )}
+                    {fieldIssue("customer.name")}
                   </label>
                   <label className="cms-field">
                     <span>{t("Nama PIC", "PIC Name")}</span>
@@ -952,17 +1155,15 @@ export function InvoiceForm({
                   <label className="cms-field cms-invoice-span-2">
                     <span>{t("Nama Acara *", "Event Name *")}</span>
                     <input
-                      id={`${formId}-projectName`}
+                      id={`${formId}-projectName`} {...attributes("projectName")}
                       required
                       maxLength={160}
                       value={projectName}
-                      aria-invalid={fieldErrors.has("projectName") || undefined}
+
                       onChange={(e) => setProjectName(e.target.value)}
                       placeholder={t("Mis. Annual Gala Dinner 2026", "e.g. Annual Gala Dinner 2026")}
                     />
-                    {fieldErrors.get("projectName") && (
-                      <small role="alert" className="cms-field-issue">{fieldErrors.get("projectName")}</small>
-                    )}
+                    {fieldIssue("projectName")}
                   </label>
                   <label className="cms-field">
                     <span>{t("Lokasi / Venue", "Venue")}</span>
@@ -977,12 +1178,13 @@ export function InvoiceForm({
                   </label>
                   <label className="cms-field">
                     {range ? t("Tanggal mulai", "Start date") : t("Tanggal acara", "Event date")}
-                    <input type="date" required={range} data-path="projectDate" value={projectDate} onChange={(e) => setProjectDate(e.target.value)} />
+                    <input type="date" required={range} {...attributes("projectDate")} value={projectDate} onChange={(e) => setProjectDate(e.target.value)} />
+                    {fieldIssue("projectDate")}
                   </label>
                   {range && <label className="cms-field">
                     {t("Tanggal akhir", "End date")}
-                    <input type="date" required min={projectDate} data-path="projectEndDate" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-                    {endDate && endDate < projectDate && <span role="alert">{t("Tanggal akhir mendahului tanggal mulai.", "End date precedes start date.")}</span>}
+                    <input type="date" required min={projectDate} {...attributes("projectEndDate")} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+                    {fieldIssue("projectEndDate")}
                   </label>}
                 </div>
               </fieldset>
@@ -1015,226 +1217,265 @@ export function InvoiceForm({
                 {pricingMode === "PACKAGE" && (
                   <label>
                     {t("Harga paket (Rp)", "Package price (Rp)")}
-                    <RupiahInput id={`${formId}-packagePrice`} required value={packagePrice} onChange={setPackagePrice} />
+                    <RupiahInput id={`${formId}-packagePrice`} path={"packagePrice"} invalid={fieldErrors.has("packagePrice")} describedBy={fieldId("packagePrice")} required value={packagePrice} onChange={setPackagePrice} />
+                    {fieldIssue("packagePrice")}
                   </label>
                 )}
                 <div className="cms-invoice-section-head-bar">
                   <legend>{t("Item Tagihan", "Line Items")}</legend>
-                  <button
-                    type="button"
-                    className="cms-button"
-                    disabled={sections.length >= 20}
-                    onClick={() => setSections((prev) => [...prev, { title: "", items: [emptyItem()] }])}
-                  >
-                    {t("Tambah Bagian", "Add Section")}
-                  </button>
+                  {!isTerang && <div className="cms-invoice-section-bulk-actions">
+                    <button type="button" className="cms-button" disabled={sectionKeys.every((key) => collapsedSections.has(key))}
+                      onClick={collapseAllSections}>{t("Tutup semua", "Collapse all")}</button>
+                    <button type="button" className="cms-button" disabled={!collapsedSections.size}
+                      onClick={expandAllSections}>{t("Buka semua", "Expand all")}</button>
+                    <ItemAction icon="add"
+                      disabled={sections.length >= 20}
+                      onClick={() => {
+                        const index = sections.length;
+                        const key = `section-${nextSectionKey.current++}`;
+                        setSectionKeys((previous) => [...previous, key]);
+                        setSections(prev => [...prev, { title: "", items: [emptyItem()] }]);
+                        requestAnimationFrame(() => {
+                          const title = document.getElementById(formId + "-section-" + index + "-title");
+                          title?.focus({ preventScroll: true });
+                        });
+                      }} label={t("Tambah Bagian", "Add Section")} />
+                  </div>}
                 </div>
 
-                <div className="cms-invoice-sections">
-                  {sections.map((section, sIdx) => (
-                    <div key={sIdx} className="cms-invoice-section">
-                      {(!isTerang || sections.length > 1) && (
-                        <div className="cms-invoice-section-bar">
-                          <input
-                            id={`${formId}-section-${sIdx}-title`}
+                <div className="cms-invoice-sections" data-flat={isTerang}>
+                  {sections.map((section, sIdx) => {
+                    const sectionKey = sectionKeys[sIdx] ?? `section-${sIdx}`;
+                    const sectionClosed = collapsedSections.has(sectionKey);
+                    const sectionAmount = pricingMode === "SECTION"
+                      ? Number(section.sectionPrice ?? "0")
+                      : pricingMode === "PACKAGE"
+                        ? Number(packagePrice)
+                        : (rowAmounts[sIdx] ?? []).reduce((total, amount) => total + amount, 0);
+                    return (
+                    <div key={sectionKey} className="cms-invoice-section" data-flat={isTerang} data-collapsed={sectionClosed} data-pricing-mode={pricingMode.toLowerCase()}>
+                      {!isTerang && <div className="cms-invoice-section-heading">
+                        <span className="cms-invoice-section-number" aria-hidden="true">{String(sIdx + 1).padStart(2, "0")}</span>
+                        {sectionClosed
+                          ? <strong className="cms-invoice-section-name-text">{section.title || t("Bagian tanpa nama", "Untitled section")}</strong>
+                          : <label className="cms-field invoice-section-name">
+                            <span className="cms-sr-only">{t("Nama bagian", "Section name")}</span>
+                            <input id={`${formId}-section-${sIdx}-title`} {...attributes(`sections.${sIdx}.title`)} required maxLength={80}
+                              value={section.title}
+                              onChange={(e) => setSections((prev) => prev.map((s, i) => i === sIdx ? { ...s, title: e.target.value } : s))}
+                              placeholder="SHOW MANAGEMENT" aria-label={t("Judul bagian", "Section title") + " " + (sIdx + 1)} className="cms-invoice-section-title" />
+                            {fieldIssue(`sections.${sIdx}.title`)}
+                          </label>}
+                        {!sectionClosed && pricingMode === "SECTION" && <label className="cms-field cms-invoice-section-price">
+                          <span className="cms-sr-only">{t("Harga bagian (Rp)", "Section price (Rp)")}</span>
+                          <RupiahInput
+                            id={`${formId}-section-${sIdx}-price`} path={`sections.${sIdx}.sectionPrice`} invalid={fieldErrors.has(`sections.${sIdx}.sectionPrice`)} describedBy={fieldId(`sections.${sIdx}.sectionPrice`)}
                             required
-                            maxLength={80}
-                            value={section.title}
-                            onChange={(e) => setSections((prev) => prev.map((s, i) => i === sIdx ? { ...s, title: e.target.value } : s))}
-                            placeholder={isTerang ? "EQUIPMENT" : "SHOW MANAGEMENT"}
-                            className="cms-invoice-section-title"
+                            value={section.sectionPrice ?? "0"}
+                            onChange={(sectionPrice) => setSections((prev) => prev.map((s, i) => i === sIdx ? { ...s, sectionPrice } : s))}
                           />
-                          <div className="cms-invoice-section-controls">
-                            <button type="button" className="cms-button" disabled={sIdx === 0} onClick={() => moveSection(sIdx, -1)} aria-label={t("Naikkan bagian", "Move section up")}>↑</button>
-                            <button type="button" className="cms-button" disabled={sIdx === sections.length - 1} onClick={() => moveSection(sIdx, 1)} aria-label={t("Turunkan bagian", "Move section down")}>↓</button>
-                            <button type="button" className="cms-button" disabled={sections.length <= 1} onClick={() => removeSection(sIdx)}>{t("Hapus", "Remove")}</button>
-                          </div>
-                        </div>
-                      )}
+                          {fieldIssue(`sections.${sIdx}.sectionPrice`)}
+                        </label>}
+                        {sectionClosed && <div className="cms-invoice-section-summary">
+                          <span>{t(`${section.items.length} item`, `${section.items.length} item${section.items.length === 1 ? "" : "s"}`)}</span>
+                          <strong>{Number.isFinite(sectionAmount) ? formatRupiah(sectionAmount) : "\u2014"}</strong>
+                        </div>}
+                        <RowActionMenu vertical label={t(`Aksi bagian ${sIdx + 1}`, `Section ${sIdx + 1} actions`)}>
+                          <button type="button" role="menuitem" tabIndex={-1} disabled={sIdx === 0} onClick={() => moveSection(sIdx, -1)}><Icon path={actionPaths.up} size={15} />{t("Naikkan bagian", "Move section up")}</button>
+                          <button type="button" role="menuitem" tabIndex={-1} disabled={sIdx === sections.length - 1} onClick={() => moveSection(sIdx, 1)}><Icon path={actionPaths.down} size={15} />{t("Turunkan bagian", "Move section down")}</button>
+                          <button type="button" role="menuitem" tabIndex={-1} data-action="delete" disabled={sections.length <= 1} onClick={() => removeSection(sIdx)}><Icon path={actionPaths.remove} size={15} />{t("Hapus bagian", "Remove section")}</button>
+                        </RowActionMenu>
+                        <ItemAction icon={sectionClosed ? "expand" : "collapse"}
+                          aria-expanded={!sectionClosed}
+                          onClick={() => toggleSection(sectionKey)}
+                          label={sectionClosed
+                            ? t(`Buka bagian ${sIdx + 1}`, `Expand section ${sIdx + 1}`)
+                            : t(`Tutup bagian ${sIdx + 1}`, `Collapse section ${sIdx + 1}`)} />
 
-                      <div className="cms-invoice-items-list">
-                        {pricingMode === "SECTION" && (
-                          <label>
-                            {t("Harga bagian (Rp)", "Section price (Rp)")}
-                            <RupiahInput
-                              id={`${formId}-section-${sIdx}-price`}
-                              required
-                              value={section.sectionPrice ?? "0"}
-                              onChange={(sectionPrice) => setSections((prev) => prev.map((s, i) => i === sIdx ? { ...s, sectionPrice } : s))}
-                            />
-                          </label>
-                        )}
+                      </div>}
+                      <div className="cms-invoice-section-body" hidden={sectionClosed}>
+                      <div className="cms-invoice-items-list" data-pricing-mode={pricingMode.toLowerCase()} data-terang={isTerang}>
+                        <div className="cms-invoice-items-head" aria-hidden="true">
+                          <span>{t("No", "No")}</span>
+                          <span>{t("Deskripsi", "Description")}</span>
+                          <span>{t("Jumlah", "Qty")}</span>
+                          <span>{t("Satuan", "Unit")}</span>
+                          {isTerang && <><span>{t("Frek.", "Freq")}</span><span>{t("Satuan frek.", "Freq unit")}</span></>}
+                          {pricingMode === "ITEM" && <><span>{t("Harga satuan", "Unit price")}</span><span>{t("Jumlah", "Amount")}</span></>}
+                          <span />
+                        </div>
                         {section.items.map((item, iIdx) => {
                           const rowAmt = rowAmounts[sIdx]?.[iIdx];
                           return (
-                            <div key={iIdx} className="cms-invoice-item cms-invoice-item-v2">
+                            <div key={iIdx} className="cms-invoice-item cms-invoice-item-v2" data-pricing-mode={pricingMode.toLowerCase()}>
+                              <span className="cms-invoice-item-number" aria-hidden="true">{String(iIdx + 1).padStart(2, "0")}</span>
                               <label className="cms-invoice-item-field cms-invoice-item-desc">
                                 <span className="cms-invoice-item-label">{t("Deskripsi (bisa multi-baris) *", "Description (multi-line supported) *")}</span>
                                 <textarea
                                   rows={2}
                                   required
                                   maxLength={1000}
-                                  data-path={`sections.${sIdx}.items.${iIdx}.description`} value={item.description}
+                                  {...attributes(`sections.${sIdx}.items.${iIdx}.description`)} value={item.description}
                                   onChange={(e) => setSections((prev) => prev.map((s, si) => si === sIdx ? { ...s, items: s.items.map((it, ii) => ii === iIdx ? { ...it, description: e.target.value } : it) } : s))}
                                   placeholder={t("Nama paket / item tagihan…", "Item description…")}
                                 />
+                                {fieldIssue(`sections.${sIdx}.items.${iIdx}.description`)}
                               </label>
-                              <label className="cms-invoice-item-field">
-                                <span className="cms-invoice-item-label">{t("Qty", "Qty")}</span>
+                              <label className="cms-invoice-item-field cms-invoice-item-qty">
+                                <span className="cms-invoice-item-label">{t("Jumlah", "Qty")}</span>
                                 <input
-                                  id={`${formId}-item-${sIdx}-${iIdx}-quantity`}
+                                  id={`${formId}-item-${sIdx}-${iIdx}-quantity`} {...attributes(`sections.${sIdx}.items.${iIdx}.quantity`)}
                                   type="text" inputMode="decimal"
                                   value={item.quantity}
                                   onKeyDown={event => stepDecimal(event, nextValue => setSections((prev) => prev.map((s, si) => si === sIdx ? { ...s, items: s.items.map((it, ii) => ii === iIdx ? { ...it, quantity: nextValue } : it) } : s)))}
                                   onChange={(e) => setSections((prev) => prev.map((s, si) => si === sIdx ? { ...s, items: s.items.map((it, ii) => ii === iIdx ? { ...it, quantity: decimalText(e.target.value, it.quantity) } : it) } : s))}
                                   placeholder="1"
                                 />
+                                {fieldIssue(`sections.${sIdx}.items.${iIdx}.quantity`)}
                               </label>
-                              <label className="cms-invoice-item-field">
+                              <label className="cms-invoice-item-field cms-invoice-item-unit">
                                 <span className="cms-invoice-item-label">{t("Satuan", "Unit")}</span>
                                 <input
                                   maxLength={20}
-                                  value={item.unit}
+                                  {...attributes(`sections.${sIdx}.items.${iIdx}.unit`)} value={item.unit}
                                   onChange={(e) => setSections((prev) => prev.map((s, si) => si === sIdx ? { ...s, items: s.items.map((it, ii) => ii === iIdx ? { ...it, unit: e.target.value } : it) } : s))}
                                   placeholder="Set / Unit"
                                 />
+                                {fieldIssue(`sections.${sIdx}.items.${iIdx}.unit`)}
                               </label>
                               {isTerang && <>
-                              <label className="cms-invoice-item-field">
-                                <span className="cms-invoice-item-label">{t("Freq", "Freq")}</span>
+                              <label className="cms-invoice-item-field cms-invoice-item-freq">
+                                <span className="cms-invoice-item-label">{t("Frek.", "Freq")}</span>
                                 <input
-                                  id={`${formId}-item-${sIdx}-${iIdx}-freq`}
+                                  id={`${formId}-item-${sIdx}-${iIdx}-freq`} {...attributes(`sections.${sIdx}.items.${iIdx}.freq`)}
                                   type="text" inputMode="decimal"
                                   value={item.freq}
                                   onKeyDown={event => stepDecimal(event, nextValue => setSections((prev) => prev.map((s, si) => si === sIdx ? { ...s, items: s.items.map((it, ii) => ii === iIdx ? { ...it, freq: nextValue } : it) } : s)))}
                                   onChange={(e) => setSections((prev) => prev.map((s, si) => si === sIdx ? { ...s, items: s.items.map((it, ii) => ii === iIdx ? { ...it, freq: decimalText(e.target.value, it.freq) } : it) } : s))}
                                   placeholder="1"
                                 />
+                                {fieldIssue(`sections.${sIdx}.items.${iIdx}.freq`)}
                               </label>
-                              <label className="cms-invoice-item-field">
-                                <span className="cms-invoice-item-label">{t("Satuan Freq", "Freq Unit")}</span>
+                              <label className="cms-invoice-item-field cms-invoice-item-freq-unit">
+                                <span className="cms-invoice-item-label">{t("Satuan frek.", "Freq Unit")}</span>
                                 <input
                                   maxLength={20}
-                                  value={item.freqUnit}
+                                  {...attributes(`sections.${sIdx}.items.${iIdx}.freqUnit`)} value={item.freqUnit}
                                   onChange={(e) => setSections((prev) => prev.map((s, si) => si === sIdx ? { ...s, items: s.items.map((it, ii) => ii === iIdx ? { ...it, freqUnit: e.target.value } : it) } : s))}
                                   placeholder="Day"
                                 />
+                                {fieldIssue(`sections.${sIdx}.items.${iIdx}.freqUnit`)}
                               </label>
                               </>}
                               {pricingMode === "ITEM" && (
                                 <>
-                                  <label className="cms-invoice-item-field cms-invoice-item-price">
-                                    <span className="cms-invoice-item-label">{t("Unit Price (Rp)", "Unit Price (Rp)")}</span>
+                              <label className="cms-invoice-item-field cms-invoice-item-price">
+                                    <span className="cms-invoice-item-label">{t("Harga satuan (Rp)", "Unit Price (Rp)")}</span>
                                     <RupiahInput
-                                      id={`${formId}-item-${sIdx}-${iIdx}-unitPrice`}
+                                      id={`${formId}-item-${sIdx}-${iIdx}-unitPrice`} path={`sections.${sIdx}.items.${iIdx}.unitPrice`} invalid={fieldErrors.has(`sections.${sIdx}.items.${iIdx}.unitPrice`)} describedBy={fieldId(`sections.${sIdx}.items.${iIdx}.unitPrice`)}
                                       required
                                       value={item.unitPrice}
                                       onChange={(val) => setSections((prev) => prev.map((s, si) => si === sIdx ? { ...s, items: s.items.map((it, ii) => ii === iIdx ? { ...it, unitPrice: val } : it) } : s))}
                                     />
+                                    {fieldIssue(`sections.${sIdx}.items.${iIdx}.unitPrice`)}
                                   </label>
                                   <div className="cms-invoice-item-amount">
-                                    <span className="cms-invoice-item-label">{preserveBilling ? "Total" : isTerang ? t("Total (Qty ? Freq ? Harga)", "Total (Qty ? Freq ? Price)") : t("Total (Qty ? Harga)", "Total (Qty ? Price)")}</span>
+                                    <span className="cms-invoice-item-label">{preserveBilling ? "Total" : isTerang ? t("Total (Jumlah \u00d7 Frek. \u00d7 Harga)", "Total (Qty \u00d7 Freq \u00d7 Price)") : t("Total (Jumlah \u00d7 Harga)", "Total (Qty \u00d7 Price)")}</span>
                                     <strong>{Number.isFinite(rowAmt) ? formatRupiah(rowAmt) : "—"}</strong>
                                   </div>
                                 </>
                               )}
-                              <div className="cms-invoice-item-actions">
-                                <button type="button" className="cms-button" disabled={iIdx === 0} onClick={() => moveItem(sIdx, iIdx, -1)} aria-label={t("Naikkan item", "Move item up")}>↑</button>
-                                <button type="button" className="cms-button" disabled={iIdx === section.items.length - 1} onClick={() => moveItem(sIdx, iIdx, 1)} aria-label={t("Turunkan item", "Move item down")}>↓</button>
-                                <button type="button" className="cms-button" disabled={section.items.length <= 1} onClick={() => removeItem(sIdx, iIdx)} aria-label={t("Hapus item", "Remove item")}>×</button>
-                              </div>
+                              <RowActionMenu vertical label={t(`Aksi untuk item ${iIdx + 1}`, `Actions for item ${iIdx + 1}`)}>
+                                <button type="button" role="menuitem" tabIndex={-1} disabled={iIdx === 0 && (!isTerang || sIdx === 0)} onClick={() => moveItem(sIdx, iIdx, -1)}><Icon path={actionPaths.up} size={15} />{t("Naikkan item", "Move item up")}</button>
+                                <button type="button" role="menuitem" tabIndex={-1} disabled={iIdx === section.items.length - 1 && (!isTerang || sIdx === sections.length - 1)} onClick={() => moveItem(sIdx, iIdx, 1)}><Icon path={actionPaths.down} size={15} />{t("Turunkan item", "Move item down")}</button>
+                                <button type="button" role="menuitem" tabIndex={-1} data-action="delete" disabled={section.items.length <= 1 && (!isTerang || sections.length === 1)} onClick={() => removeItem(sIdx, iIdx)}><Icon path={actionPaths.remove} size={15} />{t("Hapus item", "Remove item")}</button>
+                              </RowActionMenu>
                             </div>
                           );
                         })}
                       </div>
 
-                      <div className="cms-invoice-section-footer">
-                        <button
-                          type="button"
-                          className="cms-button"
-                          onClick={() => setSections((prev) => prev.map((s, i) => i === sIdx ? { ...s, items: [...s.items, emptyItem(s.items.at(-1))] } : s))}
-                        >
-                          {t("Tambah Item", "Add Item")}
-                        </button>
+                      {(!isTerang || sIdx === sections.length - 1) && <div className="cms-invoice-section-footer">
+                        <ItemAction icon="add"
+                          onClick={() => setSections((prev) => prev.map((s, i) => i === sIdx ? { ...s, items: [...s.items, emptyItem(s.items.at(-1))] } : s))} label={t("Tambah Item", "Add Item")} />
+                      </div>}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </fieldset>
 
-              {/* Totals (NO PPN) */}
+              {/* Totals and optional VAT */}
               <div className="cms-invoice-totals-layout">
                 <div className="cms-invoice-totals">
                   {!isTerang && !preserveBilling && (
-                    <label><input type="checkbox" checked={vatEnabled} onChange={(e) => setVatEnabled(e.target.checked)} /> VAT</label>
+                    <div className="cms-invoice-vat-toggle">
+                      <div className="cms-invoice-vat-toggle-copy">
+                        <strong>{t("PPN (Pajak Pertambahan Nilai)", "VAT (Value Added Tax)")}</strong>
+                        <span>{t("Terapkan pajak ke invoice ini", "Apply tax to this invoice")}</span>
+                      </div>
+                      <label className="cms-invoice-vat-switch" aria-label={t("Terapkan PPN", "Apply VAT")}>
+                        <input type="checkbox" role="switch" aria-label={t("Terapkan PPN ke invoice ini", "Apply VAT to this invoice")} checked={vatEnabled} onChange={(e) => setVatEnabled(e.target.checked)} />
+                        <span className="cms-invoice-vat-switch-track" aria-hidden="true" />
+                      </label>
+                    </div>
                   )}
+                  {!applyVat && !isTerang && !preserveBilling && <div className="cms-invoice-vat-divider" />}
                   {applyVat && (
-                    <label className="cms-field">
-                      {t("Tarif VAT (%)", "VAT rate (%)")}
-                      <input required inputMode="decimal" data-path="vatBps" value={rate} onChange={(e) => setRate(decimalText(e.target.value, rate))} />
-                      <output>{previewTotals ? formatRupiah(previewTotals.taxAmount) : "?"}</output>
-                      {!previewTotals && <span role="alert">{t("Periksa nilai dan tarif VAT (0 hingga kurang dari 100%, maks. dua desimal).", "Check amounts and VAT rate (0 to below 100%, up to two decimals).")}</span>}
-                    </label>
+                    <div className="cms-invoice-vat-rate-row">
+                      <label className="cms-field cms-invoice-vat-rate-field">
+                        <span>{t("Tarif VAT (%)", "VAT rate (%)")}</span>
+                        <span className="cms-invoice-vat-rate-input">
+                          <input required inputMode="decimal" {...attributes("vatBps")} value={rate} onChange={(e) => setRate(decimalText(e.target.value, rate))} />
+                          <span aria-hidden="true">%</span>
+                        </span>
+                        {fieldIssue("vatBps")}
+                      </label>
+                      <output className="cms-invoice-vat-amount">{previewTotals ? formatRupiah(previewTotals.taxAmount) : "\u2014"}</output>
+                    </div>
                   )}
+                  {applyVat && <div className="cms-invoice-vat-divider" />}
                   <div className="cms-invoice-subtotal-row">
                     <span>{t("Subtotal", "Subtotal")}</span>
-                    <strong>{previewTotals ? formatRupiah(previewTotals.subtotal) : "—"}</strong>
+                    <strong>{previewTotals ? formatRupiah(previewTotals.subtotal) : "\u2014"}</strong>
                   </div>
+                  {applyVat && <div className="cms-invoice-vat-row"><span>{t(`PPN (${rate}%)`, `VAT (${rate}%)`)}</span><strong>{previewTotals ? formatRupiah(previewTotals.taxAmount) : "\u2014"}</strong></div>}
                   <div className="cms-invoice-total">
-                    <strong>{preserveBilling ? "Total" : t("Total (tanpa PPN)", "Total (no tax)")}</strong>
-                    <strong>{previewTotals ? formatRupiah(previewTotals.total) : "—"}</strong>
+                    <strong>{preserveBilling ? "Total" : applyVat ? t("Total akhir", "Grand total") : t("Total", "Total")}</strong>
+                    <strong>{previewTotals ? formatRupiah(previewTotals.total) : "\u2014"}</strong>
                   </div>
                 </div>
                 {isTerang ? <div className="invoice-notes">
                   <div className="invoice-notes-head">
                     <label>
                       <input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
-                      Keterangan
+                      {t("Keterangan", "Notes")}
                     </label>
-                    {enabled && <small id={formId + "-notes-count"} tabIndex={-1} role={notesTooLong ? "alert" : undefined}>
+                    {enabled && <small id={formId + "-notes-count"}>
                       {normalizedNotes.length}/1000 {t("karakter", "characters")}
-                      {notesTooLong && t(" - Persingkat keterangan.", " - Shorten notes.")}
                     </small>}
                   </div>
                   {enabled && <>
-                    <ol id={formId + "-entries"}>
-                      {entries.map((entry, index) => (
-                        <li key={index}>
-                          <label>
-                            <span>{index + 1}.</span>
-                            <input aria-label={`Keterangan ${index + 1}`} value={entry}
-                              onChange={event => setEntries(entries.map((value, i) => i === index ? event.target.value : value))} />
-                          </label>
-                          <div className="cms-row-actions">
-                            {[-1, 1].map(step => (
-                              <button key={step} type="button" className="cms-button"
-                                aria-label={t(step < 0 ? "Naikkan" : "Turunkan", step < 0 ? "Move up" : "Move down") + " " + (index + 1)}
-                                disabled={index + step < 0 || index + step >= entries.length}
-                                onClick={() => setEntries(reorder(entries, index, step))}>
-                                {step < 0 ? "↑" : "↓"}
-                              </button>
-                            ))}
-                            <button type="button" className="cms-button" aria-label={t("Hapus", "Remove") + " " + (index + 1)}
-                              onClick={() => setEntries(entries.filter((_, i) => i !== index))}>{t("Hapus", "Remove")}</button>
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
+                    <small>{t("Setiap baris berisi teks menjadi satu nomor dalam PDF.", "Each non-empty line becomes a numbered point in the PDF.")}</small>
+                    <textarea id={formId + "-notes"} {...attributes("notes")} rows={8}
+                      aria-describedby={fieldErrors.has("notes") ? fieldId("notes") : formId + "-notes-count"}
+                      aria-label={t("Keterangan", "Notes")}
+                      value={entries.join("\n")}
+                      onChange={event => setEntries(event.target.value.split(/\r?\n/))} />
+                    {fieldIssue("notes")}
                     <div className="cms-row-actions">
-                      <button type="button" className="cms-button" onClick={() => {
-                        setEntries([...entries, ""]);
-                        requestAnimationFrame(() => document.getElementById(formId + "-entries")?.querySelector<HTMLInputElement>("li:last-child input")?.focus());
-                      }}>{t("Tambah keterangan", "Add note")}</button>
                       <button type="button" className="cms-button" onClick={() => confirmNeutral({
                         title: t("Kembalikan keterangan default?", "Restore default notes?"),
                         description: t("Daftar saat ini akan diganti dengan lima keterangan awal.", "The five default entries will replace your current list."),
-                        label: t("Reset Default", "Reset defaults"),
-                      }, () => setEntries(defaults))}>{t("Reset Default", "Reset defaults")}</button>
+                        label: t("Pulihkan bawaan", "Reset defaults"),
+                      }, () => setEntries(defaults))}>{t("Pulihkan bawaan", "Reset defaults")}</button>
                     </div>
                   </>}
                 </div> : <label className="cms-field">
                   <span>{t("Catatan", "Notes")}</span>
-                  <textarea rows={2} maxLength={1000} data-path="notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("Catatan tambahan (opsional)…", "Additional notes (optional)…")} />
+                  <textarea rows={2} maxLength={1000} {...attributes("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("Catatan tambahan (opsional)…", "Additional notes (optional)…")} />
+                    {fieldIssue("notes")}
                 </label>}
 
               </div>
@@ -1251,18 +1492,13 @@ export function InvoiceForm({
                         {t("Hanya daftar alat dan tidak memengaruhi nominal tagihan.", "Equipment list only — does not affect billing totals.")}
                       </small>
                     </div>
-                    <button
-                      type="button"
-                      className="cms-button"
+                    <ItemAction icon="add"
                       disabled={specs.length >= 300 || groups.length >= 300}
                       onClick={() => {
                         const id = nextGroupId.current++;
                         setGroups(previous => [...previous, { id, category: "", items: [] }]);
                         requestAnimationFrame(() => document.getElementById(formId + "-category-" + id)?.focus());
-                      }}
-                    >
-                      {t("Tambah kategori", "Add category")}
-                    </button>
+                      }} label={t("Tambah kategori", "Add category")} />
                   </div>
                   {groups.map((group, position) => {
                     const closed = collapsed.includes(group.id);
@@ -1273,78 +1509,81 @@ export function InvoiceForm({
                           <label className="cms-field">
                             {t("Kategori", "Category")}
                             <input id={formId + "-category-" + group.id} maxLength={80} value={group.category}
-                              placeholder="Lighting" data-path={first && `specs.${specIndexes.get(first)}.category`}
+                              placeholder="Lighting" {...attributes(first ? `specs.${specIndexes.get(first)}.category` : "")}
                               onChange={event => {
                                 const category = event.target.value;
                                 changeGroup(group.id, current => ({ ...current, category }));
                               }} />
+                            {first && fieldIssue(`specs.${specIndexes.get(first)}.category`)}
                           </label>
-                          <button type="button" className="cms-button" aria-expanded={!closed}
-                            onClick={() => setCollapsed(prev => closed ? prev.filter(id => id !== group.id) : [...prev, group.id])}>
-                            {closed ? t("Buka", "Expand") : t("Lipat", "Collapse")} ({group.items.length})
-                          </button>
-                          <button type="button" className="cms-button" disabled={!position} onClick={() => setGroups(reorder(groups, position, -1))} aria-label={t("Naikkan kategori", "Move category up")}>&uarr;</button>
-                          <button type="button" className="cms-button" disabled={position === groups.length - 1} onClick={() => setGroups(reorder(groups, position, 1))} aria-label={t("Turunkan kategori", "Move category down")}>&darr;</button>
-                          <button type="button" className="cms-button" onClick={() => removeGroup(group)}>{t("Hapus kategori", "Remove category")}</button>
+                          <ItemAction icon={closed ? "expand" : "collapse"} aria-expanded={!closed}
+                            label={closed ? t("Buka kategori", "Expand category") : t("Lipat kategori", "Collapse category")}
+                            onClick={() => setCollapsed(prev => closed ? prev.filter(id => id !== group.id) : [...prev, group.id])} />
+                          <ItemAction icon="up" disabled={!position} onClick={() => setGroups(reorder(groups, position, -1))} label={t("Naikkan kategori", "Move category up")} />
+                          <ItemAction icon="down" disabled={position === groups.length - 1} onClick={() => setGroups(reorder(groups, position, 1))} label={t("Turunkan kategori", "Move category down")} />
+                          <ItemAction icon="remove" onClick={() => removeGroup(group)} label={t("Hapus kategori", "Remove category")} />
                         </div>
-                        <div hidden={closed}>
+                        <div className="invoice-equipment-items" hidden={closed}>
                           {group.items.map((spec, idx) => (
                             <div className="cms-invoice-spec-row" key={idx}>
                               <label className="cms-invoice-item-field cms-invoice-spec-name">
                                 <span className="cms-invoice-item-label">{t("Nama Alat", "Equipment Name")}</span>
                                 <input
                                   id={formId + "-equipment-" + group.id + "-" + idx} maxLength={200}
-                                  data-path={`specs.${specIndexes.get(spec)}.name`} value={spec.name}
+                                  {...attributes(`specs.${specIndexes.get(spec)}.name`)} value={spec.name}
                                   onChange={(e) => changeItems(group.id, (prev) => prev.map((sp, i) => i === idx ? { ...sp, name: e.target.value } : sp))}
                                   placeholder={t("Mis. Beam 280 / Truss 30x30", "e.g. Beam 280")}
                                 />
+                                {fieldIssue(`specs.${specIndexes.get(spec)}.name`)}
                               </label>
                               <label className="cms-invoice-item-field">
                                 <span className="cms-invoice-item-label">Qty</span>
                                 <input
                                   type="text" inputMode="decimal"
-                                  data-path={`specs.${specIndexes.get(spec)}.quantity`} value={spec.quantity}
+                                  {...attributes(`specs.${specIndexes.get(spec)}.quantity`)} value={spec.quantity}
                                   onKeyDown={event => stepDecimal(event, nextValue => changeItems(group.id, (prev) => prev.map((sp, i) => i === idx ? { ...sp, quantity: nextValue } : sp)))}
                                   onChange={(e) => changeItems(group.id, (prev) => prev.map((sp, i) => i === idx ? { ...sp, quantity: decimalText(e.target.value, sp.quantity) } : sp))}
                                 />
+                                {fieldIssue(`specs.${specIndexes.get(spec)}.quantity`)}
                               </label>
                               <label className="cms-invoice-item-field">
                                 <span className="cms-invoice-item-label">{t("Satuan", "Unit")}</span>
                                 <input
                                   maxLength={20}
-                                  data-path={`specs.${specIndexes.get(spec)}.unit`} value={spec.unit}
+                                  {...attributes(`specs.${specIndexes.get(spec)}.unit`)} value={spec.unit}
                                   onChange={(e) => changeItems(group.id, (prev) => prev.map((sp, i) => i === idx ? { ...sp, unit: e.target.value } : sp))}
                                   placeholder="Unit"
                                 />
+                                {fieldIssue(`specs.${specIndexes.get(spec)}.unit`)}
                               </label>
                               <label className="cms-invoice-item-field">
-                                <span className="cms-invoice-item-label">Freq</span>
+                                <span className="cms-invoice-item-label">{t("Frek.", "Freq")}</span>
                                 <input
                                   type="text" inputMode="decimal"
-                                  data-path={`specs.${specIndexes.get(spec)}.freq`} value={spec.freq}
+                                  {...attributes(`specs.${specIndexes.get(spec)}.freq`)} value={spec.freq}
                                   onKeyDown={event => stepDecimal(event, nextValue => changeItems(group.id, (prev) => prev.map((sp, i) => i === idx ? { ...sp, freq: nextValue } : sp)))}
                                   onChange={(e) => changeItems(group.id, (prev) => prev.map((sp, i) => i === idx ? { ...sp, freq: decimalText(e.target.value, sp.freq) } : sp))}
                                 />
+                                {fieldIssue(`specs.${specIndexes.get(spec)}.freq`)}
                               </label>
                               <label className="cms-invoice-item-field">
-                                <span className="cms-invoice-item-label">{t("Satuan Freq", "Freq Unit")}</span>
+                                <span className="cms-invoice-item-label">{t("Satuan frek.", "Freq Unit")}</span>
                                 <input
                                   maxLength={20}
-                                  data-path={`specs.${specIndexes.get(spec)}.freqUnit`} value={spec.freqUnit}
+                                  {...attributes(`specs.${specIndexes.get(spec)}.freqUnit`)} value={spec.freqUnit}
                                   onChange={(e) => changeItems(group.id, (prev) => prev.map((sp, i) => i === idx ? { ...sp, freqUnit: e.target.value } : sp))}
                                   placeholder="Day"
                                 />
+                                {fieldIssue(`specs.${specIndexes.get(spec)}.freqUnit`)}
                               </label>
                               <div className="cms-invoice-item-actions">
-                                <button type="button" className="cms-button" disabled={!idx} onClick={() => changeItems(group.id, items => reorder(items, idx, -1))} aria-label={t("Naikkan alat", "Move equipment up")}>&uarr;</button>
-                                <button type="button" className="cms-button" disabled={idx === group.items.length - 1} onClick={() => changeItems(group.id, items => reorder(items, idx, 1))} aria-label={t("Turunkan alat", "Move equipment down")}>&darr;</button>
-                                <button type="button" className="cms-button" onClick={() => removeSpec(group, idx)}>{t("Hapus", "Remove")}</button>
+                                <ItemAction icon="up" disabled={!idx} onClick={() => changeItems(group.id, items => reorder(items, idx, -1))} label={t("Naikkan alat", "Move equipment up")} />
+                                <ItemAction icon="down" disabled={idx === group.items.length - 1} onClick={() => changeItems(group.id, items => reorder(items, idx, 1))} label={t("Turunkan alat", "Move equipment down")} />
+                                <ItemAction icon="remove" onClick={() => removeSpec(group, idx)} label={t("Hapus alat", "Remove equipment")} />
                               </div>
                             </div>
                           ))}
-                          <button type="button" className="cms-button" disabled={specs.length >= 300} onClick={() => addEquipment(group)}>
-                            {t("Tambah Alat", "Add Equipment")}
-                          </button>
+                          <ItemAction icon="add" disabled={specs.length >= 300} onClick={() => addEquipment(group)} label={t("Tambah Alat", "Add Equipment")} />
                         </div>
                       </div>
                     );
@@ -1354,60 +1593,95 @@ export function InvoiceForm({
 
             </section>
             <section hidden={active !== "review"} className="invoice-review">
-                <h2>Review</h2>
-                <button type="button" className="cms-button" onClick={() => navigate("info")}>{labels.info}</button>
-                <strong>{templateKey.toUpperCase()} &middot; {invoice || numberPreview ? displayInvoiceNumber(templateKey, invoice?.number ?? numberPreview ?? "", invoice?.issuer.numberPrefix ?? lookup?.numberPrefix) : "—"}</strong>
-                <span>{t("Tanggal terbit", "Issued")} {issueDate} {dueDate && <>{t("Jatuh tempo", "Due")} {dueDate}</>}</span>
-                <strong>{customerName || "—"}</strong>
-                <span>{[customerPic, customerPhone, customerAddress].filter(Boolean).join(" · ")}</span>
-                <strong>{projectName || "—"}</strong>
-                <span>{[projectVenue, projectDate, range && endDate].filter(Boolean).join(" · ")}</span>
-                <button type="button" className="cms-button" onClick={() => navigate("billing")}>{labels.billing}</button>
-                {!isTerang && <span>{pricingMode} {draft.packagePrice != null && formatRupiah(draft.packagePrice)}</span>}
-                {draft.sections.map((section, i) => (
-                  <div key={i}>
-                    <strong>{section.title} {section.sectionPrice != null && formatRupiah(section.sectionPrice)}</strong>
-                    {section.items.map((item, j) => (
-                      <p key={j}>{item.description || "—"} · {item.quantity} {item.unit} {item.freq} {item.freqUnit}
-                        {(pricingMode === "ITEM" || preserveBilling) && Number.isFinite(rowAmounts[i][j]) && <> · {formatRupiah(rowAmounts[i][j])}</>}
-                      </p>
-                    ))}
+              <header className="invoice-review-heading">
+                <h2>{t("Tinjau invoice Anda", "Review your invoice")}</h2>
+                <p>{t("Periksa informasi berikut sebelum menyimpan.", "Check the information below before saving.")}</p>
+              </header>
+              <article className="invoice-review-card invoice-review-number">
+                <div className="invoice-review-number-main">
+                  <small>{t("Nomor invoice", "Invoice number")}</small>
+                  <strong>{invoice || numberPreview ? displayInvoiceNumber(templateKey, invoice?.number ?? numberPreview ?? "", invoice?.issuer.numberPrefix ?? lookup?.numberPrefix) : "\u2014"}</strong>
+                </div>
+                <span className="invoice-review-template">{templateKey.toUpperCase()}</span>
+                <div className="invoice-review-two-col invoice-review-dates">
+                  <div><small>{t("Tanggal invoice", "Invoice date")}</small><span>{dateLabel(issueDate)}</span></div>
+                  <div><small>{t("Jatuh tempo", "Due date")}</small><span>{dueDate ? dateLabel(dueDate) : "\u2014"}</span></div>
+                </div>
+              </article>
+              <article className="invoice-review-card">
+                <h3><span><Icon path="M4 21v-3c0-4 16-4 16 0v3M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8" size={18} />{t("Informasi pelanggan", "Customer information")}</span><button type="button" className="invoice-review-edit" onClick={() => navigate("info")}>{t("Ubah", "Edit")}</button></h3>
+                <div className="invoice-review-details">
+                  <small>{t("Pelanggan", "Customer")}</small><strong>{customerName || "\u2014"}</strong>
+                  {customerPic && <><small>{t("Kontak PIC", "Contact person")}</small><span>{customerPic}</span></>}
+                  {customerAddress && <><small>{t("Alamat", "Address")}</small><span>{customerAddress}</span></>}
+                  {customerPhone && <><small>{t("Telepon", "Phone")}</small><span>{customerPhone}</span></>}
+                </div>
+              </article>
+              <article className="invoice-review-card">
+                <h3><span><Icon path="M3 5h18v16H3zM16 3v4M8 3v4M3 10h18" size={18} />{t("Informasi acara", "Event information")}</span><button type="button" className="invoice-review-edit" onClick={() => navigate("info")}>{t("Ubah", "Edit")}</button></h3>
+                <div className="invoice-review-details">
+                  <small>{t("Nama acara", "Event name")}</small><strong>{projectName || "\u2014"}</strong>
+                  <div className="invoice-review-two-col">
+                    <div><small>{t("Lokasi", "Venue")}</small><span>{projectVenue || "\u2014"}</span></div>
+                    <div><small>{t("Tanggal acara", "Event date")}</small><span>{dateLabel(projectDate)}{range && endDate ? ` ${"\u2013"} ${dateLabel(endDate)}` : ""}</span></div>
                   </div>
-                ))}
-                {previewTotals && <>
-                  <span>Subtotal · {formatRupiah(previewTotals.subtotal)}</span>
-                  {!isTerang && <span>VAT · {formatRupiah(previewTotals.taxAmount)}</span>}
-                  {preserveBilling && invoice.discountAmount > 0 && <span>{t("Diskon", "Discount")} &middot; {formatRupiah(invoice.discountAmount)}</span>}
-                  <strong>Grand Total · {formatRupiah(previewTotals.total)}</strong>
-                </>}
-                {draft.notes && <p><strong>{isTerang ? "Keterangan" : t("Catatan", "Notes")}</strong>{"\n"}{draft.notes}</p>}
-                {isTerang && <>
-                  <button type="button" className="cms-button" onClick={() => navigate("equipment")}>Equipment</button>
-                  {draft.specs.map((spec, i) => <span key={i}>{spec.category} · {spec.name} · {spec.quantity} {spec.unit} {spec.freq} {spec.freqUnit}</span>)}
-                  {!draft.specs.length && <span>—</span>}
-                </>}
+                  {isTerang && <button type="button" className="invoice-review-edit invoice-review-equipment" onClick={() => navigate("equipment")}>{labels.equipment} {"\u00b7"} {t("Ubah", "Edit")}</button>}
+                </div>
+              </article>
+              <article className="invoice-review-card invoice-review-billing">
+                <h3><span><Icon path="M6 3h12v18l-3-2-3 2-3-2-3 2V3zm3 5h6m-6 4h6m-6 4h4" size={18} />{t("Ringkasan tagihan", "Billing summary")}</span><button type="button" className="invoice-review-edit" onClick={() => navigate("billing")}>{t("Ubah", "Edit")}</button></h3>
+                <div className="invoice-review-details">
+                  <div className="invoice-review-summary-row"><span>{t("Mode harga", "Pricing mode")}</span><strong>{isTerang ? t("Per item", "Per item") : pricingMode === "ITEM" ? t("Per item", "Per item") : pricingMode === "SECTION" ? t("Per bagian", "Per section") : t("Paket", "Package")}</strong></div>
+                  <div className="invoice-review-summary-row"><span>{t("Bagian", "Sections")}</span><strong>{t("{count} bagian \u00b7 {items} item", "{count} sections \u00b7 {items} items").replace("{count}", String(draft.sections.length)).replace("{items}", String(draft.sections.reduce((count, section) => count + section.items.length, 0)))}</strong></div>
+                  {previewTotals && <>
+                    <div className="invoice-review-summary-row invoice-review-total-row"><span>{t("Subtotal", "Subtotal")}</span><strong>{formatRupiah(previewTotals.subtotal)}</strong></div>
+                    {!isTerang && <div className="invoice-review-summary-row"><span>{t("PPN", "VAT")}{(preserveBilling ? invoice?.vatBps : vatBps) != null ? ` (${Number((preserveBilling ? invoice?.vatBps : vatBps)) / 100}%)` : ""}</span><strong>{formatRupiah(previewTotals.taxAmount)}</strong></div>}
+                    {preserveBilling && invoice.discountAmount > 0 && <div className="invoice-review-summary-row"><span>{t("Diskon", "Discount")}</span><strong>{"\u2212"}{formatRupiah(invoice.discountAmount)}</strong></div>}
+                    <div className="invoice-review-grand"><strong>{t("Total akhir", "Grand total")}</strong><strong>{formatRupiah(previewTotals.total)}</strong></div>
+                  </>}
+                  {draft.notes && <p className="invoice-review-notes"><strong>{t(isTerang ? "Keterangan" : "Catatan", "Notes")}</strong><span>{draft.notes}</span></p>}
+                </div>
+              </article>
+              <p className="invoice-review-completion" role="status">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.25" />{!incompleteSteps.size && <path d="m8 12.2 2.5 2.5 5.5-5.7" />}</svg>
+                {incompleteSteps.size ? t("Masih ada informasi yang perlu dilengkapi.", "Some required information is still missing.") : t("Semua informasi wajib sudah lengkap.", "All required information is complete.")}
+              </p>
             </section>
           </div>
           <div className="invoice-feedback">
-            {issue && <small id={formId + "-validation"} role="alert" className="cms-field-issue">{issue}</small>}
+            {fieldErrors.size > 0 && (fieldErrors.size > 1 || active === "review" ||
+              Array.from(fieldErrors.keys()).some(path => sectionFor(path) !== active)) && (
+              <nav className="invoice-error-links" aria-label={t("Kolom perlu diperiksa", "Fields to check")}>
+                <strong>{t("Perlu diperiksa", "Check fields")} ({fieldErrors.size})</strong>
+                {Array.from(fieldErrors).map(([path, message]) =>
+                  <button type="button" key={path} className="cms-field-issue" onClick={() => reveal(path)}>
+                    {contextLabel(path)} &middot; {message}
+                  </button>)}
+              </nav>
+            )}
             <Feedback error={error} />
           </div>
 
           <div className="cms-invoice-form-actions">
-            <button type="button" className="cms-button" onClick={requestCancel} disabled={busy}>{t("Batal", "Cancel")}</button>
+            <button type="button" className="cms-button" onClick={() => requestLeave(onCancel)} disabled={busy}>{t("Batal", "Cancel")}</button>
             {current > 0 && <button type="button" className="cms-button" disabled={busy} onClick={() => navigate(steps[current - 1])}>{t("Kembali", "Previous")}</button>}
             {active === "review" ? (
               <PendingButton key="save" type="submit" className="cms-primary" pending={busy} pendingLabel={t("Menyimpan...", "Saving...")}>
                 {t("Simpan Invoice", "Save Invoice")}
               </PendingButton>
             ) : (
-              <button key="next" type="button" className="cms-primary" onClick={() => navigate(steps[current + 1])}>{t("Selanjutnya", "Next")}</button>
-            )}
+              <button key="next" type="button" className="cms-primary" onClick={() => {
+                if (validateStep(active)) navigate(steps[current + 1]);
+              }}>{t("Selanjutnya", "Next")}</button>
+              )}
           </div>
         </form>
 
         <div className="cms-invoice-preview-slot">
           <InvoicePreview
+            waiting={!issuerId}
+            blocked={blocked}
+            partial={problems.size > 0}
             draft={JSON.stringify({ ...draft, invoiceId: invoice?.id })}
           />
         </div>

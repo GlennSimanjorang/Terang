@@ -10,4 +10,6 @@ artifacts
 qa-screenshots
 public/uploads
 private-invoices
+.r05c
+references/invoices
 *.log

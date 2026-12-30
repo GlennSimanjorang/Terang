@@ -67,7 +67,7 @@ export const PUT = withApi<Context>(async (request, context) => {
 
     return db.issuer.update({
       where: { id },
-      data: issuerSettingsData(body, existing),
+      data: issuerSettingsData(body),
       include: { bankAccounts: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
     });
   });

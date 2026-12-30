@@ -126,3 +126,22 @@ The owner found the module more comfortable to use and approved all agreed funct
 Exact source equivalence before the R06.1 encoding incident remains unproven. Targeted functional recovery checks and owner acceptance passed. The owner authorized both current PARATAXIS production crops for repository inclusion and deployment at R07.0.
 
 Open gates: R07 final regression, production deployment readiness, Docker private PDF volume persistence and permissions, private PDF routing and build tracing verification, paired database and private PDF storage backup readiness, and R08 client approval and release.
+
+
+## R07 final QC amendment (FQC-10 to FQC-24)
+
+These owner approvals supersede earlier conflicting presentation requirements, including the point editor, TERANG section controls, dual-column detail and blank-until-valid preview. Earlier numbering, commercial wording, financial rules, legacy locks, media ownership, PDF authority and strict submission requirements continue to apply.
+
+- Settings shows the effective logo and TERANG signature with a thumbnail, provenance and a contextual media action. Saving unrelated fields must preserve media references.
+- Selecting either template starts an authenticated, ephemeral PDFKit draft. Incomplete display text may use explicit sample text. Unsafe values must block updates and disclose any retained earlier PDF. Preview must never advance numbering, write receipts, store documents or change the save contract.
+- The hybrid editor uses actionable bilingual errors, cross-step focus, compact fields, contextual review links, CMS discard prompts and native browser unload protection. Review covers identity, dates, customer, event, charges, pricing, applicable VAT, equipment, notes and totals.
+- TERANG uses one flat list over its original sections. Entries can move across boundaries. Existing groups and their order survive reopening. Enabled Keterangan uses one multiline control with reset confirmation and at most 1000 normalized characters. Nonempty lines become numbered points. Equipment retains category and item arrows. PARATAXIS keeps named sections, all three modes and optional VAT.
+- Detail prioritizes the authenticated stored document with compact metadata, navigation, zoom, fit, expansion and document actions. Legacy reconstruction needs explicit authorization. History actions follow the sticky row state. Use the CMS destructive pattern and existing visual references throughout.
+- Login localizes missing and malformed fields, generic credential failure, throttling, connectivity and server errors. The authentication and recovery contracts stay in force.
+
+
+## R07 owner acceptance corrections
+
+The accepted scope is unchanged except for these six corrections. FQC-24A uses consistent CMS arrows, chevrons, destructive trash and secondary plus actions. FQC-12A keeps draft validity and completion independent from error visibility. Blur, Next and Save check the field, current step and full form respectively. Direct tab visits and adding blank rows alone must not produce errors. FQC-12B provides localized inline errors and compact contextual links with focus and scrolling across tabs.
+
+FQC-14A starts stored detail and the Option B modal in Fit Page, using the actual current document page and available space after controls. The editor retains its inline mode. FQC-14B supports the close icon, Escape and an outside click. Preserve the current page and recover the underlying view, scroll and focus. FQC-10A displays effective assets and their origin. Configured and working template images count as available. Warnings belong only to affected cards.

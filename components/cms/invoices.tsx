@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   api,
   CmsError,
@@ -13,6 +13,7 @@ import {
   useLanguage,
   useToast,
 } from "./core";
+import { RowActionMenu } from "./row-action-menu";
 import { Icon, moduleIcons } from "./icons";
 import { InvoiceForm, type InvoiceDto, type InvoiceSummaryDto } from "./invoice-form";
 import { InvoiceNavTabs } from "./invoice-masters";
@@ -26,21 +27,12 @@ import { formatDateIdLong, formatRupiah } from "@/lib/server/invoice-format";
 const backIcon = "M19 12H5m6-6-6 6 6 6";
 const addIcon = "M12 5v14M5 12h14";
 
-const WIDE_LAYOUT_QUERY = "(min-width: 1200px)";
-const subscribeWideLayout = (callback: () => void) => {
-  const query = window.matchMedia(WIDE_LAYOUT_QUERY);
-  query.addEventListener("change", callback);
-  return () => query.removeEventListener("change", callback);
-};
-const getWideLayout = () => window.matchMedia(WIDE_LAYOUT_QUERY).matches;
-const getWideLayoutServer = () => true;
-
 export function InvoiceList({ create, id, startEditing = false }: { create: boolean; id?: string; startEditing?: boolean }) {
   const { t } = useLanguage();
   const router = useRouter();
 
   return (
-    <div>
+    <div data-invoice-create={create || undefined}>
       <header className="cms-gallery-page-head cms-asset-page-head cms-invoice-page-head">
         <div>
           <h1>{t("Invoice", "Invoices")}</h1>
@@ -54,7 +46,7 @@ export function InvoiceList({ create, id, startEditing = false }: { create: bool
         )}
       </header>
 
-      {!create && <InvoiceNavTabs active="invoices" />}
+      <InvoiceNavTabs active="invoices" />
 
       {create ? (
         <InvoiceForm
@@ -74,7 +66,9 @@ function historyNumber(inv: InvoiceSummaryDto) {
   return inv.number && displayInvoiceNumber(inv.templateKey, inv.number, inv.issuer.numberPrefix);
 }
 
-function InvoiceDownload({ id, primary = false }: { id: string; primary?: boolean }) {
+function InvoiceDownload({ id, primary = false, onError }: {
+  id: string; primary?: boolean; onError?: (error: unknown) => void;
+}) {
   const { t } = useLanguage();
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
@@ -85,6 +79,7 @@ function InvoiceDownload({ id, primary = false }: { id: string; primary?: boolea
     inFlight.current = true;
     setPending(true);
     setError(undefined);
+    onError?.(undefined);
     try {
       const response = await fetch(`/api/cms/admin/invoices/${encodeURIComponent(id)}/pdf?download=1`, {
         cache: "no-store",
@@ -110,7 +105,8 @@ function InvoiceDownload({ id, primary = false }: { id: string; primary?: boolea
         window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       }
     } catch (reason) {
-      setError(reason);
+      if (onError) onError(reason);
+      else setError(reason);
     } finally {
       inFlight.current = false;
       setPending(false);
@@ -118,9 +114,10 @@ function InvoiceDownload({ id, primary = false }: { id: string; primary?: boolea
   }
 
   return <>
-    <PendingButton type="button" className={primary ? "cms-primary cms-button" : "cms-button"}
+    <PendingButton type="button" className={primary ? "cms-primary cms-button" : undefined}
+      role={primary ? undefined : "menuitem"} tabIndex={primary ? undefined : -1}
       pending={pending} pendingLabel={t("Mengunduh…", "Downloading…")} onClick={download}>
-      {primary ? t("Unduh PDF", "Download PDF") : "PDF"}
+      {!primary && <Icon path="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4" />}{t("Unduh PDF", "Download PDF")}
     </PendingButton>
     <Feedback error={error} />
   </>;
@@ -136,17 +133,19 @@ function InvoiceTable() {
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [items, setItems] = useState<InvoiceSummaryDto[]>();
+  const [downloadError, setDownloadError] = useState<unknown>();
+  const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [error, setError] = useState<unknown>();
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { setQ(search.trim()); setPage(1); }, 280);
+    const timer = window.setTimeout(() => setQ(search.trim()), 280);
     return () => window.clearTimeout(timer);
   }, [search]);
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ page: String(page), limit: "20" });
+    const params = new URLSearchParams({ page: String(page), limit: "10" });
     if (q) params.set("q", q);
     if (templateFilter) params.set("template", templateFilter);
 
@@ -154,6 +153,7 @@ function InvoiceTable() {
       .then((res) => {
         if (controller.signal.aborted) return;
         setItems(res.data);
+        setTotal(res.meta?.pagination?.total ?? res.data.length);
         setTotalPages(Math.max(1, res.meta?.pagination?.totalPages ?? 1));
         setError(undefined);
       })
@@ -178,39 +178,43 @@ function InvoiceTable() {
     }, async () => {
       await api(`admin/invoices/${encodeURIComponent(inv.id)}`, "DELETE");
       notify(t("Invoice dihapus.", "Invoice deleted."));
-      setRevision((v) => v + 1);
+      if (items?.length === 1 && page > 1) setPage((current) => current - 1);
+      else setRevision((v) => v + 1);
     });
   }
 
   const hasFilter = Boolean(q || templateFilter);
 
   return (
-    <div className="cms-panel">
-      <div className="cms-invoice-toolbar">
-        <div className="cms-invoice-toolbar-group">
+    <div className="cms-users invoice-history">
+      <div className="cms-users-toolbar">
+        <div className="cms-users-search cms-composite-field">
+          <Icon path={moduleIcons.seo} size={16} />
           <input
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("Cari nomor invoice atau pelanggan…", "Search invoice number or customer…")}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            placeholder={t("Nomor atau pelanggan...", "Number or customer...")}
             aria-label={t("Cari invoice", "Search invoices")}
           />
-          <select
-            value={templateFilter}
-            onChange={(e) => { setTemplateFilter(e.target.value); setPage(1); }}
-            aria-label={t("Filter template", "Filter template")}
-          >
-            <option value="">{t("Semua template", "All templates")}</option>
-            <option value="terang">TERANG</option>
-            <option value="parataxis">PARATAXIS</option>
-          </select>
+        </div>
+        <div className="cms-users-filters">
+          <div className="cms-users-select">
+            <select
+              value={templateFilter}
+              onChange={(e) => { setTemplateFilter(e.target.value); setPage(1); }}
+              aria-label={t("Saring template", "Filter template")}
+            >
+              <option value="">{t("Semua template", "All templates")}</option>
+              <option value="terang">TERANG</option>
+              <option value="parataxis">PARATAXIS</option>
+            </select>
+            <Icon path="m6 9 6 6 6-6" size={13} />
+          </div>
         </div>
       </div>
 
-      <div className="cms-sr" aria-live="polite">
-        {items ? t(`${items.length} invoice ditampilkan.`, `${items.length} invoices shown.`) : ""}
-      </div>
-
+      <Feedback error={downloadError} />
       {error && !items ? (
         <LoadError error={error} retry={() => setRevision((v) => v + 1)} />
       ) : !items ? (
@@ -228,68 +232,73 @@ function InvoiceTable() {
           />
         )
       ) : (
-        <div className="cms-table cms-invoice-list-table">
-          <table>
-            <thead>
-              <tr>
-                <th>{t("Nomor", "Number")}</th>
-                <th>{t("Template", "Template")}</th>
-                <th>{t("Pelanggan", "Customer")}</th>
-                <th>{t("Acara", "Event")}</th>
-                <th className="cms-col-num">{t("Total", "Total")}</th>
-                <th>{t("Tanggal", "Date")}</th>
-                <th>{t("Aksi", "Actions")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((inv) => (
-                <tr key={inv.id}>
-                  <td data-label={t("Nomor", "Number")}>
-                    <Link href={`/cms/invoices?id=${encodeURIComponent(inv.id)}`} className="cms-invoice-link">
-                      {historyNumber(inv) ?? t("Belum bernomor", "Unnumbered")}
-                    </Link>
-                  </td>
-                  <td data-label={t("Template", "Template")}>
-                    <span
-                      className="cms-invoice-template-pill"
-                      style={{
-                        backgroundColor: inv.templateKey === "terang" ? "#0070C0" : "#C8FF2E",
-                        color: inv.templateKey === "terang" ? "#FFFFFF" : "#111111",
-                      }}
-                    >
-                      {inv.templateKey === "terang" ? "TERANG" : "PARATAXIS"}
-                    </span>
-                  </td>
-                  <td data-label={t("Pelanggan", "Customer")}>{inv.customer.name}</td>
-                  <td data-label={t("Acara", "Event")}>{inv.projectName}</td>
-                  <td data-label={t("Total", "Total")} className="cms-col-num">{formatRupiah(inv.total)}</td>
-                  <td data-label={t("Tanggal", "Date")}>{formatDateIdLong(inv.issueDate)}</td>
-                  <td className="cms-invoice-history-actions" data-label={t("Aksi", "Actions")}>
-                    <div className="cms-row-actions">
-                      <Link href={`/cms/invoices?id=${encodeURIComponent(inv.id)}`} className="cms-button">
-                        {t("Preview", "Preview")}
-                      </Link>
-                      <Link href={`/cms/invoices?id=${encodeURIComponent(inv.id)}&edit=1`} className="cms-button">
-                        {t("Ubah", "Edit")}
-                      </Link>
-                      <InvoiceDownload id={inv.id} />
-                      <button type="button" className="cms-button" onClick={() => handleDelete(inv)}>
-                        {t("Hapus", "Delete")}
-                      </button>
-                    </div>
-                  </td>
+        <div className="cms-users-list">
+          <div className="invoice-history-scroll" role="region" aria-label={t("Daftar invoice", "Invoice list")} tabIndex={0}>
+            <table className="cms-users-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t("Nomor", "Number")}</th>
+                  <th scope="col">{t("Template", "Template")}</th>
+                  <th scope="col">{t("Pelanggan", "Customer")}</th>
+                  <th scope="col">{t("Acara", "Event")}</th>
+                  <th scope="col" className="cms-col-num">{t("Total", "Total")}</th>
+                  <th scope="col">{t("Tanggal", "Date")}</th>
+                  <th scope="col">{t("Aksi", "Actions")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {totalPages > 1 && (
-        <div className="cms-invoice-pagination">
-          <button type="button" className="cms-button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t("Sebelumnya", "Previous")}</button>
-          <span>{page} / {totalPages}</span>
-          <button type="button" className="cms-button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>{t("Berikutnya", "Next")}</button>
+              </thead>
+              <tbody>
+                {items.map((inv) => (
+                  <tr key={inv.id}>
+                    <td data-label={t("Nomor", "Number")}>
+                      <Link href={`/cms/invoices?id=${encodeURIComponent(inv.id)}`} className="cms-invoice-link">
+                        {historyNumber(inv) ?? t("Belum bernomor", "Unnumbered")}
+                      </Link>
+                    </td>
+                    <td data-label={t("Template", "Template")}>
+                      <span
+                        className="cms-invoice-template-pill"
+                        style={{
+                          backgroundColor: inv.templateKey === "terang" ? "#0070C0" : "#C8FF2E",
+                          color: inv.templateKey === "terang" ? "#FFFFFF" : "#111111",
+                        }}
+                      >
+                        {inv.templateKey === "terang" ? "TERANG" : "PARATAXIS"}
+                      </span>
+                    </td>
+                    <td data-label={t("Pelanggan", "Customer")}>{inv.customer.name}</td>
+                    <td data-label={t("Acara", "Event")}>{inv.projectName}</td>
+                    <td data-label={t("Total", "Total")} className="cms-col-num">{formatRupiah(inv.total)}</td>
+                    <td data-label={t("Tanggal", "Date")}>{formatDateIdLong(inv.issueDate)}</td>
+                    <td data-label={t("Aksi", "Actions")}>
+                      <RowActionMenu label={t("Aksi", "Actions") + " - " + (historyNumber(inv) ?? inv.id)}>
+                        <Link href={`/cms/invoices?id=${encodeURIComponent(inv.id)}`} role="menuitem" className="invoice-menu-link" tabIndex={-1}>
+                          <Icon size={15} path="M2 12Q12 -2 22 12Q12 26 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0" />{t("Lihat invoice", "View invoice")}
+                        </Link>
+                        <Link href={`/cms/invoices?id=${encodeURIComponent(inv.id)}&edit=1`} role="menuitem" className="invoice-menu-link" tabIndex={-1}>
+                          <Icon size={15} path="M4 16L16 4l4 4L8 20H4z" />{t("Ubah", "Edit")}
+                        </Link>
+                        <InvoiceDownload id={inv.id} onError={setDownloadError} />
+                        <div role="separator" />
+                        <button type="button" data-action="delete" role="menuitem" tabIndex={-1} onClick={() => handleDelete(inv)}>
+                          <Icon size={15} path="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15" />{t("Hapus", "Delete")}
+                        </button>
+                      </RowActionMenu>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <footer className="cms-users-list-footer">
+            <small role="status">
+              {t(`Menampilkan ${(page - 1) * 10 + 1}-${Math.min(page * 10, total)} dari ${total} invoice.`, `Showing ${(page - 1) * 10 + 1}-${Math.min(page * 10, total)} of ${total} ${total === 1 ? "invoice" : "invoices"}.`)}
+            </small>
+            <nav aria-label={t("Halaman invoice", "Invoice pages")}>
+              <button type="button" disabled={page <= 1 || !!error} onClick={() => setPage((p) => p - 1)}>{t("Sebelumnya", "Previous")}</button>
+              <small>{page} / {totalPages}</small>
+              <button type="button" disabled={page >= totalPages || !!error} onClick={() => setPage((p) => p + 1)}>{t("Berikutnya", "Next")}</button>
+            </nav>
+          </footer>
         </div>
       )}
       {confirmation}
@@ -303,9 +312,7 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
   const notify = useToast();
   const { confirmDestructive, confirmNeutral, confirmation } = useConfirm();
   const [invoice, setInvoice] = useState<InvoiceDto>();
-  const wideLayout = useSyncExternalStore(subscribeWideLayout, getWideLayout, getWideLayoutServer);
-  const [previewOverride, setPreviewOverride] = useState<boolean | null>(null);
-  const showPreview = invoice?.pdfSource !== "legacy" && (previewOverride ?? wideLayout);
+  const showPreview = invoice?.pdfSource !== "legacy";
   const [error, setError] = useState<unknown>();
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState(startEditing);
@@ -406,11 +413,6 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
             </span>
           </div>
           <div className="cms-invoice-detail-actions">
-            {!showPreview && invoice.pdfSource !== "legacy" && (
-              <button type="button" className="cms-button" onClick={() => setPreviewOverride(true)}>
-                {t("Tampilkan Pratinjau", "Show Preview")}
-              </button>
-            )}
             {invoice.pdfSource === "legacy" ? (
               <button type="button" className="cms-primary cms-button" onClick={handleGeneration}>
                 {t("Buat PDF", "Generate PDF")}
@@ -421,7 +423,7 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
             <button type="button" className="cms-button" onClick={() => setEditing(true)}>
               {t("Ubah", "Edit")}
             </button>
-            <button type="button" className="cms-button" onClick={handleDelete}>
+            <button type="button" className="cms-button cms-destructive" onClick={handleDelete}>
               {t("Hapus", "Delete")}
             </button>
           </div>
@@ -443,81 +445,6 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
           )}
         </div>
 
-        <div className="cms-table">
-          <table>
-            <thead>
-              <tr>
-                <th>{t("Deskripsi", "Description")}</th>
-                <th className="cms-col-num">{t("Qty", "Qty")}</th>
-                <th>{t("Satuan", "Unit")}</th>
-                <th className="cms-col-num">{t("Freq", "Freq")}</th>
-                <th>{t("Satuan Freq", "Freq Unit")}</th>
-                <th className="cms-col-num">{t("Unit Price", "Unit Price")}</th>
-                <th className="cms-col-num">{t("Total", "Total")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoice.sections.map((section) =>
-                section.items.map((item) => (
-                  <tr key={item.id}>
-                    <td style={{ whiteSpace: "pre-line" }}>{item.description}</td>
-                    <td className="cms-col-num">{item.quantity ?? "—"}</td>
-                    <td>{item.unit ?? "—"}</td>
-                    <td className="cms-col-num">{item.freq ?? "—"}</td>
-                    <td>{item.freqUnit ?? "—"}</td>
-                    <td className="cms-col-num">{formatRupiah(item.unitPrice)}</td>
-                    <td className="cms-col-num"><strong>{formatRupiah(item.amount)}</strong></td>
-                  </tr>
-                )),
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="cms-invoice-detail-totals">
-          <div>{t("Subtotal", "Subtotal")}: <strong>{formatRupiah(invoice.subtotal)}</strong></div>
-          {invoice.vatBps != null && <div>VAT {invoice.vatBps / 100}% <strong>{formatRupiah(invoice.taxAmount)}</strong></div>}
-          {invoice.discountAmount > 0 && invoice.templateKey !== "terang" && (
-            <div>{t("Diskon", "Discount")}: - {formatRupiah(invoice.discountAmount)}</div>
-          )}
-          <div className="cms-invoice-detail-grand">{t("Total", "Total")}: <strong>{formatRupiah(invoice.total)}</strong></div>
-        </div>
-
-        {invoice.specs.length > 0 && (
-          <div className="cms-invoice-detail-specs">
-            <h3>{t("Spesifikasi Alat", "Equipment Specification")}</h3>
-            <div className="cms-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>{t("Kategori", "Category")}</th>
-                    <th>{t("Nama Alat", "Equipment")}</th>
-                    <th className="cms-col-num">Qty</th>
-                    <th>{t("Satuan", "Unit")}</th>
-                    <th className="cms-col-num">Freq</th>
-                    <th>{t("Satuan Freq", "Freq Unit")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {invoice.specs.map((sp) => (
-                    <tr key={sp.id}>
-                      <td>{sp.category}</td>
-                      <td>{sp.name}</td>
-                      <td className="cms-col-num">{sp.quantity ?? "—"}</td>
-                      <td>{sp.unit ?? "—"}</td>
-                      <td className="cms-col-num">{sp.freq ?? "—"}</td>
-                      <td>{sp.freqUnit ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {invoice.notes && (
-          <div><small>{t("Catatan", "Notes")}</small><p>{invoice.notes}</p></div>
-        )}
       </div>
 
       {showPreview && (
@@ -526,7 +453,6 @@ function InvoiceDetail({ id, startEditing = false }: { id: string; startEditing?
             key={invoice.id}
             savedId={invoice.id}
             revision={invoice.revision}
-            onHidePreview={() => setPreviewOverride(false)}
           />
         </div>
       )}

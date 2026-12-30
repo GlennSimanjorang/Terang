@@ -61,11 +61,19 @@ The approved five-subphase sequence replaces the original eight planning labels.
 
 Exact source equivalence before the R06.1 encoding incident remains unproven. Targeted functional recovery checks and owner acceptance passed. The owner authorized both current PARATAXIS production crops for repository inclusion and deployment at R07.0.
 
-Open gates: R07 final regression, production deployment readiness, Docker private PDF volume persistence and permissions, private PDF routing and build tracing verification, paired database and private PDF storage backup readiness, and R08 client approval and release.
+Open gates: R07 container and server verification, owner approval and subsequent R08 client sign-off and release.
 
 ## R07 — Final QC and regression
 
 Pass both admin workflows end to end, deny unauthorized access, reconcile saved totals and files, repeat legacy and failure cases and verify shared CMS navigation and media behavior. Record evidence and resolve release blockers.
+
+**LOCAL REGRESSION READY — DEPLOYMENT GATES PENDING**
+
+Local paired restore and targeted verification passed. Container recreation, private storage permissions, restore on the deployment stack and owner acceptance remain pending. See [R07 results](R07_EXECUTION_REPORT.md).
+
+### R07-FQC - owner inspection pending
+
+Review the [bounded refinements](R07_FQC_EXECUTION_REPORT.md) before the final consolidated regression and production build. Deployment gates remain outstanding.
 
 ## R08 — Client approval and release
 
@@ -75,3 +83,12 @@ Obtain client sign-off on both matched outputs and CMS workflows. Verify deploym
 ## R05C bounded owner amendment
 
 R05A passed 30/30. R05B accepted at 24/25 with an exception for scroll and highlight without explicit validation text. TERANG supersedes hidden notes with optional numbered Invoice.notes entries and adds a blue billing summary and content-aware spacing. Retain actual PDF preview. R05C owner-approved at 20/20. R05 complete. Mobile collapse removal and section deletion passed R06 owner acceptance. The owner authorized both current PARATAXIS production crops for repository inclusion and deployment at R07.0.
+
+## R07 final refinement checkpoint
+
+FQC-10 through FQC-24 implemented locally. See [final QC evidence and the six owner scenarios](R07_FQC_EXECUTION_REPORT.md#final-refinement). Owner acceptance, the post-acceptance regression and production build, deployment and recovery verification are pending. Drag and drop remains deferred. R08 has not started.
+
+
+## R07 owner correction checkpoint
+
+5/6 PASS, 0 FAIL, 1 PENDING for physical mobile. Owner correction review is confined to FQC-24A, FQC-12A, FQC-12B, FQC-14A, FQC-14B and FQC-10A. See [the short correction review](R07_FQC_EXECUTION_REPORT.md#owner-corrections). Physical acceptance and deployment gates remain open. R08 has not started.

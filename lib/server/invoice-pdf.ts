@@ -110,17 +110,23 @@ function registerLoadedFonts(
   }
 }
 
-async function loadTerangStaticAssets(): Promise<{ logo?: Buffer; signature?: Buffer }> {
-  const dir = path.join(/* turbopackIgnore: true */ process.cwd(), "public", "assets", "invoice", "terang");
-  const load = async (filename: string): Promise<Buffer | undefined> => {
+export async function effectiveArtwork(template: "terang" | "parataxis", slot: "logo" | "signature", media?: Buffer) {
+  const configured = template === "terang" ? isSupportedImage(media) : media != null;
+  let source = media;
+  if (!configured) {
     try {
-      return await readFile(path.join(dir, filename));
-    } catch {
-      return undefined;
+      const assetTemplate = template === "parataxis" && slot === "signature" ? "terang" : template;
+      source = await readFile(path.join(/* turbopackIgnore: true */ process.cwd(),
+        "public", "assets", "invoice", assetTemplate, slot + ".png"));
+    } catch (error) {
+      if (template === "terang" || slot === "signature") return;
+      throw error;
     }
-  };
-  const [logo, signature] = await Promise.all([load("logo.png"), load("signature.png")]);
-  return { logo, signature };
+  }
+  if (!source) return;
+  const bytes = slot === "signature" ? await centeredSignature(source)
+    : template === "parataxis" ? await visibleArtwork(source) : source;
+  return { bytes, configured };
 }
 
 export async function renderInvoicePdf(
@@ -129,12 +135,15 @@ export async function renderInvoicePdf(
 ): Promise<Buffer> {
   const { buffers, names } = await loadFonts();
   if (model.templateKey === "terang") {
-    const staticAssets = await loadTerangStaticAssets();
+    const [logo, signature] = await Promise.all([
+      effectiveArtwork("terang", "logo", images.logo),
+      effectiveArtwork("terang", "signature", images.signature),
+    ]);
     return renderTerangPdf(
       model,
       {
-        logo: isSupportedImage(images.logo) ? images.logo : staticAssets.logo,
-        signature: await centeredSignature(isSupportedImage(images.signature) ? images.signature : staticAssets.signature),
+        logo: logo?.bytes,
+        signature: signature?.bytes,
         footer: images.footer,
       },
       buffers,
@@ -143,9 +152,13 @@ export async function renderInvoicePdf(
   }
   const artwork = (file: string) =>
     readFile(path.join(/* turbopackIgnore: true */ process.cwd(), "public/assets/invoice/parataxis", file));
-  const selectedLogo = images.logo ?? await artwork("logo.png");
+  const [logo, signature] = await Promise.all([
+    effectiveArtwork("parataxis", "logo", images.logo),
+    effectiveArtwork("parataxis", "signature", images.signature),
+  ]);
   return renderParataxisPdf(model, {
-    logo: await visibleArtwork(selectedLogo),
+    logo: logo?.bytes,
+    signature: signature?.bytes,
     footer: isSupportedImage(images.footer) ? images.footer : await artwork("footer.png"),
   }, buffers, names);
 }
@@ -685,8 +698,7 @@ function renderParataxisPdf(
 
     const paintPaper = () => {
       doc.save();
-      // Paint continuation pages as they are created and trim the final sheet below the artwork.
-      doc.rect(20, 20, 554, 790).fill(model.issuer.paperColor);
+      doc.rect(0, 0, doc.page.width, doc.page.height).fill(model.issuer.paperColor);
       doc.restore();
     };
     paintPaper();
@@ -696,7 +708,10 @@ function renderParataxisPdf(
     const left = MARGIN;
     const right = pageWidth - MARGIN;
     const contentWidth = right - left;
-    const pageBottom = doc.page.height - 110;
+    const footerBoxW = 197;
+    const footerBoxH = 19;
+    const footerTop = doc.page.height - 45;
+    const pageBottom = footerTop - 18;
 
     const ensureSpace = (needed: number) => {
       if (doc.y + needed > pageBottom) {
@@ -705,27 +720,41 @@ function renderParataxisPdf(
       }
     };
 
-    const headerTop = 31;
-    const metaW = 235;
-    const metaX = right - metaW;
+    const headerLeft = 20;
+    const headerRight = pageWidth - 20;
+    const headerWidth = headerRight - headerLeft;
+    const metaWidth = headerWidth - 4;
+    const headerTop = 29;
     const type = typography.parataxis;
     if (!images.logo) throw new Error("Missing PARATAXIS logo");
-    doc.image(images.logo, 36, 46, { fit: [256, 28], valign: "center" });
+    doc.save().lineWidth(2).strokeColor(TEXT_DARK)
+      .moveTo(headerLeft, 25).lineTo(headerRight, 25).stroke().restore();
 
-    doc.font(names.bodyBold).fontSize(type.code).fillColor(TEXT_DARK)
-      .text("DOC / INV", metaX, headerTop, { width: metaW, align: "right", lineBreak: false });
-    doc.font(names.body).fontSize(type.meta).fillColor(TEXT_DARK)
-      .text(`NO. ${model.number}`, metaX, headerTop + 12, { width: metaW, align: "right", lineBreak: false });
-    doc.font(names.body).fontSize(type.meta).fillColor(TEXT_DARK)
-      .text(`DATE. ${model.issueDate}.`, metaX, headerTop + 23, { width: metaW, align: "right", lineBreak: false });
+    doc.font(names.bodyBold).fontSize(9.5).fillColor(TEXT_DARK)
+      .text("DOC / PTX / INV", headerLeft, headerTop, { width: metaWidth, align: "right", lineBreak: false });
+    doc.font(names.body).fontSize(8).fillColor(TEXT_MUTED)
+      .text(`NO ${model.number}`, headerLeft, headerTop + 12, { width: metaWidth, align: "right", lineBreak: false });
+    doc.font(names.body).fontSize(8).fillColor(TEXT_MUTED)
+      .text(`Date ${model.issueDate}`, headerLeft, headerTop + 23, { width: metaWidth, align: "right", lineBreak: false });
 
-    const titleY = headerTop + 49;
+    const title = "INVOICE";
+    const titleSize = 116;
+    doc.font(names.display).fontSize(titleSize);
+    const titleNaturalWidth = doc.widthOfString(title);
+    const titleHorizontalScaling = (headerWidth - 4) / titleNaturalWidth * 100;
+    const titleY = 42;
     doc.save();
-    doc.font(names.bodyBold).fontSize(type.title).lineWidth(0.55).strokeColor(TEXT_DARK);
-    doc.text("INVOICE /", 34, titleY - 4, { characterSpacing: 2.8, stroke: true, fill: false, lineBreak: false });
+    doc.font(names.display).fontSize(titleSize).lineWidth(1.1).strokeColor(TOTAL_LIME);
+    const titleOptions: PDFKit.Mixins.TextOptions & { horizontalScaling: number } = {
+      width: titleNaturalWidth + 2, horizontalScaling: titleHorizontalScaling,
+      stroke: true, fill: false, lineBreak: false,
+    };
+    doc.text(title, headerLeft, titleY, titleOptions);
     doc.restore();
 
-    const metaY = titleY + 50;
+    doc.image(images.logo, headerLeft + 15, titleY + 76, { fit: [300, 35], valign: "center" });
+
+    const metaY = 168;
     const colHalf = (contentWidth - 20) / 2;
     const partyLines = [
       [model.billTo.name, model.billTo.contactName, model.billTo.address, model.billTo.phone],
@@ -739,7 +768,7 @@ function renderParataxisPdf(
       }, 14),
     ));
     doc.save().rect(left - 3, metaY - 3, contentWidth + 6, partyHeight + 3).fillOpacity(0.42).fill("#FFFFFF").restore();
-    doc.font(names.bodyBold).fontSize(type.label).fillColor(TEXT_DARK).text("BILL TO", left, metaY);
+    doc.font(names.bodyBold).fontSize(type.label).fillColor(TEXT_DARK).text("Bill to", left, metaY);
     doc.font(names.bodyBold).fontSize(type.primary).fillColor(TEXT_DARK).text(model.billTo.name, left, metaY + 14, { width: colHalf });
     if (model.billTo.contactName) {
       doc.font(names.body).fontSize(9).fillColor(TEXT_MUTED).text(model.billTo.contactName, left, doc.y + 1, { width: colHalf });
@@ -753,7 +782,7 @@ function renderParataxisPdf(
     const leftBlockBottom = doc.y;
 
     const projX = left + colHalf + 20;
-    doc.font(names.bodyBold).fontSize(type.label).fillColor(TEXT_DARK).text("PROJECT", projX, metaY);
+    doc.font(names.bodyBold).fontSize(type.label).fillColor(TEXT_DARK).text("Project", projX, metaY);
     doc.font(names.bodyBold).fontSize(type.primary).fillColor(TEXT_DARK).text(model.project.name, projX, metaY + 14, { width: colHalf });
     if (model.project.detail) {
       doc.font(names.body).fontSize(type.meta).fillColor(TEXT_DARK).text(model.project.detail, projX, doc.y + 2, { width: colHalf });
@@ -765,6 +794,18 @@ function renderParataxisPdf(
     const showUnit = model.sections.some((s) => s.rows.some((r) => r.unit));
     const showFreq = model.sections.some((s) => s.rows.some((r) => r.freq || r.freqUnit));
     const showPrice = model.pricingMode === "ITEM";
+    const payRows: Array<[string, string]> = [
+      ["BANK", model.payment.bankName],
+      ["ACCOUNT NO", model.payment.accountNumber],
+      ["ACCOUNT NAME", model.payment.accountName],
+    ];
+    if (model.payment.dueDate) payRows.push(["PAYMENT DUE", model.payment.dueDate]);
+    if (model.issuer.contactPhone) payRows.push(["FOR INFO", model.issuer.contactPhone]);
+    doc.font(names.body).fontSize(type.payment);
+    const paymentRowsHeight = payRows.reduce((height, [label, value]) =>
+      height + (label === "FOR INFO" ? 10 : 0) + Math.max(doc.currentLineHeight(true), doc.heightOfString(value, { width: 195 })) + 1, 0);
+    const paymentSignatureHeight = Math.max(106, 15 + paymentRowsHeight);
+    const paymentBlockHeight = 18 + paymentSignatureHeight;
 
     const cols = {
       no: { x: left + 12, w: 27 },
@@ -795,6 +836,9 @@ function renderParataxisPdf(
     };
 
     const totalsHeight = 52 + (model.discount ? 12 : 0) + (model.tax ? 24 : 0);
+    doc.font(names.body).fontSize(9);
+    const notesHeight = model.notes ? 26 + doc.heightOfString(model.notes, { width: contentWidth }) : 0;
+    const bottomBlocksHeight = totalsHeight + notesHeight + paymentBlockHeight;
     const sections = model.sections.map((section) => {
       const titleWidth = cols.price.x - cols.desc.x - 6;
       doc.font(names.bodyBold).fontSize(type.heading);
@@ -832,12 +876,6 @@ function renderParataxisPdf(
       doc.text(value, column.x, y, { width: column.w, align: showPrice ? "right" : "center", lineBreak: false });
     };
 
-    const firstSection = sections[0];
-    const initialReserve = sections.length === 1 && firstSection.rows.length <= 1 ? totalsHeight : 0;
-    if (doc.y + 20 + (firstSection?.heading ?? 0) + (firstSection?.rows[0]?.height ?? 0) + initialReserve > pageBottom) {
-      doc.addPage();
-      doc.y = MARGIN;
-    }
     drawTableHeader();
     const packageTop = doc.y;
     let packageEnd = packageTop;
@@ -851,7 +889,10 @@ function renderParataxisPdf(
 
     for (const [sectionIndex, { section, heading, titleWidth, rows }] of sections.entries()) {
       const lastSection = sectionIndex === sections.length - 1;
-      const firstHeight = (rows[0]?.height ?? 0) + (lastSection && rows.length <= 1 ? totalsHeight : 0);
+      const lastRowReserve = lastSection && rows.length <= 1 && MARGIN + 20 + bottomBlocksHeight <= pageBottom
+        ? bottomBlocksHeight
+        : 0;
+      const firstHeight = (rows[0]?.height ?? 0) + lastRowReserve;
       if (doc.y + heading + firstHeight > pageBottom) {
         finishPackage();
         newTablePage();
@@ -873,7 +914,9 @@ function renderParataxisPdf(
       };
 
       for (const [index, { row, height, frequency }] of rows.entries()) {
-        const reserve = lastSection && index === rows.length - 1 ? totalsHeight : 0;
+        const reserve = lastSection && index === rows.length - 1 && MARGIN + 20 + bottomBlocksHeight <= pageBottom
+          ? bottomBlocksHeight
+          : 0;
         if (doc.y + height + reserve > pageBottom) {
           finishSection();
           finishPackage();
@@ -918,25 +961,20 @@ function renderParataxisPdf(
     doc.y = ty + 38;
 
     if (model.notes) {
-      ensureSpace(45);
+      if (doc.y + notesHeight + paymentBlockHeight > pageBottom) {
+        doc.addPage();
+        doc.y = MARGIN;
+      }
       doc.font(names.bodyBold).fontSize(8).fillColor(TEXT_MUTED).text("NOTES", left, doc.y);
       doc.font(names.body).fontSize(9).fillColor(TEXT_DARK).text(model.notes, left, doc.y + 2, { width: contentWidth });
       doc.y += 14;
     }
 
-    const payRows: Array<[string, string]> = [
-      ["BANK", model.payment.bankName],
-      ["ACCOUNT NO", model.payment.accountNumber],
-      ["ACCOUNT NAME", model.payment.accountName],
-    ];
-    if (model.payment.dueDate) payRows.push(["PAYMENT DUE", model.payment.dueDate]);
-    if (model.issuer.contactPhone) payRows.push(["FOR INFO", model.issuer.contactPhone]);
-
-    doc.font(names.body).fontSize(type.payment);
-    const paymentHeight = payRows.reduce((height, [, value]) =>
-      height + doc.heightOfString(value, { width: 195 }) + 1, 30);
-    ensureSpace(Math.max(84, paymentHeight) + 66);
-    const payTop = doc.y + 8;
+    if (doc.y + paymentBlockHeight > pageBottom) {
+      doc.addPage();
+      doc.y = MARGIN;
+    }
+    const payTop = doc.y + 18;
     doc.font(names.bodyBold).fontSize(type.label).fillColor(TEXT_DARK).text("PAYMENT INSTRUCTION /", left, payTop, { lineBreak: false });
     let py = payTop + 15;
     for (const [label, value] of payRows) {
@@ -946,19 +984,22 @@ function renderParataxisPdf(
       py = doc.y + 1;
     }
 
-    const sigBoxX = right - 120;
+    const sigBoxX = right - 173;
+    const cityDate = `${model.issuer.signatoryCity?.trim() || "JAKARTA"}, ${model.issueDateLong}`;
+    doc.font(names.body).fontSize(type.primary).fillColor(TEXT_DARK)
+      .text(cityDate, sigBoxX, payTop, { width: 173, align: "center", lineBreak: false });
     if (isSupportedImage(images.signature)) {
       try {
-        doc.image(images.signature, sigBoxX, payTop + 8, { fit: [120, 70], align: "center" });
+        doc.image(images.signature, sigBoxX + 26, payTop + 17, { fit: [120, 70], align: "center", valign: "center" });
       } catch {
         // Skip unreadable signature.
       }
     }
+    const signatoryName = model.issuer.signatoryName?.trim() || model.issuer.ownerName?.trim() || model.issuer.contactName?.trim() || model.issuer.name;
+    doc.font(names.bodyBold).fontSize(type.primary).fillColor(TEXT_DARK)
+      .text(signatoryName.toUpperCase(), sigBoxX, payTop + 91, { width: 173, align: "center", lineBreak: false });
 
     doc.page.margins.bottom = 0;
-    const footerBoxW = 197;
-    const footerBoxH = 19;
-    const footerTop = Math.max(549, py + 22, payTop + 84);
     if (isSupportedImage(images.footer)) {
       try {
         doc.image(images.footer, (pageWidth - footerBoxW) / 2, footerTop, {
@@ -982,8 +1023,6 @@ function renderParataxisPdf(
         .text(model.issuer.website.toUpperCase(), right - 200, footerTop + 24, { width: 200, align: "right", lineBreak: false });
     }
 
-    const paperEnd = Math.max(597, footerTop + 45);
-    if (paperEnd < 811) doc.rect(20, paperEnd, 554, 811 - paperEnd).fill("#FFFFFF");
     doc.end();
   });
 }

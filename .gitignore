@@ -7,6 +7,27 @@ node_modules/
 public/uploads/
 /private-invoices/
 
+# hasil test & file sementara
+/tmp/
+/output/
+/test-results/
+/playwright-report/
+*.log
+*.tmp
+
+# PDF hasil test
+/*.pdf
+/INV-*.pdf
+**/invoice-test*.pdf
+
+# gambar referensi buat AI
+/references/
+/.r05c/
+
+
+# file OS
+.DS_Store
+Thumbs.db
 
 # Local visual QA captures and recordings
 qa-screenshots/

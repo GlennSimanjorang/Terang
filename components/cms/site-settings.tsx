@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SettingsData } from "@/lib/server/settings";
 import { api, Feedback, PendingButton, useToast, labels, LanguageTabs, useConfirm, useLanguage, useUnsaved, type Locale, pageDescriptions } from "./core";
 import { SettingsSkeleton } from "./skeleton";
 import { LoadError } from "./workspace-state";
-import { fieldIssue, firstIssuePath } from "./content-fields";
+import { firstIssuePath } from "./content-fields";
+import { SettingField, SettingsCard } from "./settings-card";
 import { Icon, moduleIcons } from "./icons";
 
 const linkIcon = "M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2";
@@ -25,34 +26,6 @@ type Draft = Omit<SettingsData, "socialLinks"> & { socialLinks: { key: number; l
 
 function payload(draft: Draft): SettingsData {
   return { contact: draft.contact, whatsappCta: draft.whatsappCta, socialLinks: draft.socialLinks.map(row => row.link) };
-}
-
-function SettingsCard({ title, description, icon, count, children }: {
-  title: string; description: string; icon: string; count?: string; children: ReactNode;
-}) {
-  return <section className="cms-settings-card">
-    <header>
-      <span className="cms-settings-icon"><Icon path={icon} size={17} /></span>
-      <div><h2>{title} {count !== undefined && <span className="cms-settings-count">{count}</span>}</h2><p>{description}</p></div>
-    </header>
-    {children}
-  </section>;
-}
-
-function SettingField({ label, name, help, error, children }: {
-  label: string; name: string; help?: string; error: unknown;
-  children: (attributes: { id: string; name: string; "aria-invalid"?: true; "aria-describedby"?: string }) => ReactNode;
-}) {
-  const { t } = useLanguage();
-  const id = "cms-settings-" + name;
-  const issue = fieldIssue(error, name);
-  const describedBy = [help && id + "-help", issue && id + "-error"].filter(Boolean).join(" ") || undefined;
-  return <div className="cms-settings-field">
-    <label htmlFor={id}>{label}</label>
-    {children({ id, name, "aria-invalid": issue ? true : undefined, "aria-describedby": describedBy })}
-    {help && <small id={id + "-help"}>{help}</small>}
-    {issue && <small className="cms-field-issue" id={id + "-error"}>{t(issue.message, "Review this value.")}</small>}
-  </div>;
 }
 
 function MessagePreview({ number, message }: { number: string; message: string }) {

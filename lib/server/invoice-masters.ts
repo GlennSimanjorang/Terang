@@ -1,4 +1,3 @@
-import { validationError } from "./api";
 import type { BankAccount, Customer, Issuer } from "@prisma/client";
 import { z } from "zod";
 import { inferTemplateKey, templateNumberStyle, type InvoiceTemplateKey } from "@/lib/server/invoice-templates";
@@ -24,7 +23,6 @@ export const sequenceUpdateSchema = z.strictObject({
 });
 
 // Only user-editable invoice settings per refinement v2 §3.8.
-// Template settings exclude design overrides. Only TERANG accepts signature changes.
 export const issuerSettingsUpdateSchema = z.strictObject({
   name: z.string().trim().min(1, "Nama usaha wajib diisi.").max(120, "Maksimal 120 karakter.").optional(),
   ownerName: z.string().trim().max(120, "Maksimal 120 karakter.").nullish(),
@@ -46,11 +44,7 @@ type IssuerSettingsWrite = z.infer<typeof issuerSettingsUpdateSchema>;
 
 const blankToNull = (value: string | null | undefined) => (value === undefined ? undefined : value === "" ? null : value);
 
-export function issuerSettingsData(body: IssuerSettingsWrite, issuer: Issuer) {
-  const isTerang = inferTemplateKey(issuer) === "terang";
-  if (!isTerang && (body.signatureMediaId || body.signatoryName || body.signatoryCity)) {
-    validationError("signatureMediaId", "Tanda tangan hanya untuk TERANG. Signatures are only available for TERANG.");
-  }
+export function issuerSettingsData(body: IssuerSettingsWrite) {
   return {
     name: body.name,
     ownerName: blankToNull(body.ownerName),
@@ -61,11 +55,9 @@ export function issuerSettingsData(body: IssuerSettingsWrite, issuer: Issuer) {
     contactName: blankToNull(body.contactName),
     contactPhone: blankToNull(body.contactPhone),
     contactEmail: blankToNull(body.contactEmail),
-    ...(isTerang && {
-      signatureMediaId: body.signatureMediaId,
-      signatoryName: blankToNull(body.signatoryName),
-      signatoryCity: blankToNull(body.signatoryCity),
-    }),
+    signatureMediaId: body.signatureMediaId,
+    signatoryName: blankToNull(body.signatoryName),
+    signatoryCity: blankToNull(body.signatoryCity),
   };
 }
 

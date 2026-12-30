@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api, CmsError, Feedback, Modal, PendingButton, useToast, useConfirm, useLanguage, type Envelope, type User, pageDescriptions } from "./core";
 import { LoadError, NoResults, WorkspaceState, retryableLoad } from "./workspace-state";
 import { LoadingStatus, SkeletonBlock, UsersSkeleton } from "./skeleton";
+import { RowActionMenu } from "./row-action-menu";
 import { Icon, moduleIcons } from "./icons";
 import { InlinePasswordFields, passwordIssue } from "./password-fields";
 import { initials, roleLabel } from "./user-identity";
@@ -15,7 +16,6 @@ const icons = {
   admin: "M12 3l8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6z",
   active: "M7 20H3v-2c0-4 9-5 12-2m0 2 2 2 4-5M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8",
   inactive: "M7 20H3v-2c0-4 9-5 12-2m1 3h5M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8",
-  more: "M5 12h.8M11.6 12h.8M18.2 12h.8",
   chevron: "m6 9 6 6 6-6",
   info: "M12 7h.01M12 11v5m0-13a9 9 0 1 1 0 18 9 9 0 0 1 0-18",
 };
@@ -233,90 +233,14 @@ type UserAction = "edit" | "reset" | "activate" | "deactivate";
 
 function UserActions({ user, isSelf, select }: { user: User; isSelf: boolean; select: (action: UserAction) => void }) {
   const { t } = useLanguage();
-  const id = useId();
-  const anchor = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
   const canManageAccess = !isSelf && user.status !== "invited";
   const label = t("Aksi untuk " + user.name, "Actions for " + user.name);
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: Event) => {
-      if (event.target instanceof Node && menu.current?.contains(event.target)) return;
-      menu.current?.hidePopover();
-    };
-    window.addEventListener("resize", close);
-    document.addEventListener("scroll", close, true);
-    return () => {
-      window.removeEventListener("resize", close);
-      document.removeEventListener("scroll", close, true);
-    };
-  }, [open]);
-
-  function show(last = false) {
-    const element = menu.current;
-    const trigger = anchor.current;
-    if (!element || !trigger || element.matches(":popover-open")) return;
-    element.showPopover({ source: trigger });
-    const rect = trigger.getBoundingClientRect();
-    const width = element.offsetWidth;
-    const height = element.offsetHeight;
-    element.style.left = Math.max(8, Math.min(rect.right - width, document.documentElement.clientWidth - width - 8)) + "px";
-    const below = rect.bottom + 5;
-    const above = rect.top - height - 5;
-    element.style.top = Math.max(8, below + height <= window.innerHeight - 8 ? below : above) + "px";
-    const buttons = element.querySelectorAll("button");
-    buttons[last ? buttons.length - 1 : 0]?.focus({ preventScroll: true });
-  }
-
-  function hide(restore = false) {
-    menu.current?.hidePopover();
-    if (restore) anchor.current?.focus({ preventScroll: true });
-  }
-
-  function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
-    const buttons = [...event.currentTarget.querySelectorAll("button")];
-    const index = buttons.findIndex(button => button === document.activeElement);
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      hide(true);
-      return;
-    }
-    if (event.key === "Tab") {
-      hide(true);
-      return;
-    }
-    const next = { ArrowUp: (index + buttons.length - 1) % buttons.length, ArrowDown: (index + 1) % buttons.length, Home: 0, End: buttons.length - 1 }[event.key];
-    if (next !== undefined) {
-      event.preventDefault();
-      buttons[next]?.focus({ preventScroll: true });
-    }
-  }
-
   function item(action: UserAction, title: string, icon: string) {
-    return <button type="button" role="menuitem" tabIndex={-1} data-action={action}><Icon path={icon} size={15} />{title}</button>;
+    return <button type="button" role="menuitem" tabIndex={-1} data-action={action} onClick={() => select(action)}><Icon path={icon} size={15} />{title}</button>;
   }
 
-  return <>
-    <button ref={anchor} type="button" className="cms-user-menu-trigger" aria-label={label} title={label}
-      aria-haspopup="menu" aria-expanded={open} aria-controls={id}
-      onClick={() => menu.current?.matches(":popover-open") ? hide() : show()}
-      onKeyDown={event => {
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault();
-          show(event.key === "ArrowUp");
-        }
-      }}><Icon path={icons.more} size={20} /></button>
-    <div ref={menu} id={id} popover="auto" role="menu" aria-label={label} className="cms-user-menu"
-      onToggle={event => setOpen(event.currentTarget.matches(":popover-open"))} onKeyDown={handleKeys}
-      onClick={event => {
-        const action = event.target instanceof Element
-          ? event.target.closest<HTMLButtonElement>("button")?.dataset.action as UserAction | undefined
-          : undefined;
-        if (action) { hide(true); select(action); }
-      }}>
+  return <RowActionMenu label={label}>
       {item("edit", t("Edit pengguna", "Edit user"), icons.edit)}
       {canManageAccess && <>
         {item("reset", t("Atur ulang kata sandi", "Reset password"), icons.key)}
@@ -325,8 +249,7 @@ function UserActions({ user, isSelf, select }: { user: User; isSelf: boolean; se
           ? item("deactivate", t("Nonaktifkan pengguna", "Deactivate user"), icons.inactive)
           : item("activate", t("Aktifkan pengguna", "Activate user"), icons.active)}
       </>}
-    </div>
-  </>;
+  </RowActionMenu>;
 }
 
 function RoleCards({ role, disabled }: { role: User["role"]; disabled: boolean }) {

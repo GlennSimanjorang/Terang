@@ -233,7 +233,7 @@ function Toast({ notice, dismiss }: { notice: Notice; dismiss: () => void }) {
 
 type Dismiss = (afterExit?: () => void) => void;
 
-export function Modal({ title, children, close, onRequestClose, drawer = false, fullscreen = false, animated = false, className, descriptionId, description, compactHeader = false, headerTitle, closeDisabled = false, initialFocus, returnFocus }: {
+export function Modal({ title, children, close, onRequestClose, drawer = false, fullscreen = false, animated = false, dismissOnBackdrop = false, className, descriptionId, description, compactHeader = false, headerTitle, closeDisabled = false, initialFocus, returnFocus }: {
   title: string;
   children: ReactNode | ((dismiss: Dismiss) => ReactNode);
   close: () => void;
@@ -241,6 +241,7 @@ export function Modal({ title, children, close, onRequestClose, drawer = false, 
   drawer?: boolean;
   fullscreen?: boolean;
   animated?: boolean;
+  dismissOnBackdrop?: boolean;
   className?: string;
   descriptionId?: string;
   description?: string;
@@ -326,7 +327,7 @@ export function Modal({ title, children, close, onRequestClose, drawer = false, 
         event.stopPropagation();
         const pointer = backdropPointer.current;
         backdropPointer.current = null;
-        if (drawer && event.target === event.currentTarget && pointer?.down && pointer.up) requestClose();
+        if ((drawer || dismissOnBackdrop) && event.target === event.currentTarget && pointer?.down && pointer.up) requestClose();
       }}>
       <div className="cms-dialog-head">{compactHeader
         ? <><div>{headerTitle ? headerTitle(dismiss) : <h2>{title}</h2>}{description && <p id={descriptionId ?? generatedDescriptionId}>{description}</p>}</div>
@@ -341,6 +342,7 @@ export function Modal({ title, children, close, onRequestClose, drawer = false, 
 function subscribeToMount() { return () => {}; }
 
 export type DestructivePrompt = {
+  cancelLabel?: string;
   title: string;
   description: string;
   label: string;
@@ -413,7 +415,7 @@ function Confirmation({ prompt, action, close, afterSuccess, neutral = false }: 
       {prompt.warning && <p className="cms-confirm-warning">{prompt.warning}</p>}
       <Feedback error={error} />
       <footer className="cms-confirm-footer">
-        <button type="button" className="cms-confirm-cancel" disabled={pending} onClick={() => dismiss()}>{t("Batal", "Cancel")}</button>
+        <button type="button" className="cms-confirm-cancel" disabled={pending} onClick={() => dismiss()}>{prompt.cancelLabel ?? t("Batal", "Cancel")}</button>
         <PendingButton type="button" className={neutral ? "cms-primary" : "cms-destructive"} disabled={blocked}
           pending={pending} pendingLabel={prompt.pendingLabel ?? t("Memproses…", "Processing…")} onClick={() => void submit(dismiss)}>
           {prompt.label}
@@ -460,7 +462,7 @@ export function useConfirm() {
   return { confirm: (title: string, action: () => void | Promise<void>, pendingLabel?: string) => setDialog({ title, action, pendingLabel }), confirmDestructive, confirmNeutral, confirmation };
 }
 
-export function useUnsaved(dirty: boolean) {
+export function useUnsaved(dirty: boolean, onLeave?: (href: string) => void) {
   const { t } = useLanguage();
   const message = t("Buang perubahan yang belum disimpan?", "Discard unsaved changes?");
   useEffect(() => {
@@ -468,12 +470,21 @@ export function useUnsaved(dirty: boolean) {
     const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     const click = (event: MouseEvent) => {
       const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (anchor instanceof HTMLAnchorElement && !anchor.target && !window.confirm(message)) {
-        event.preventDefault(); event.stopPropagation();
+      if (!(anchor instanceof HTMLAnchorElement) || anchor.target) return;
+      if (onLeave) {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey ||
+            event.shiftKey || anchor.hasAttribute("download") || anchor.origin !== location.origin ||
+            anchor.href === location.href || anchor.getAttribute("href")?.startsWith("#")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onLeave(anchor.pathname + anchor.search + anchor.hash);
+      } else if (!window.confirm(message)) {
+        event.preventDefault();
+        event.stopPropagation();
       }
     };
     window.addEventListener("beforeunload", unload);
     document.addEventListener("click", click, true);
     return () => { window.removeEventListener("beforeunload", unload); document.removeEventListener("click", click, true); };
-  }, [dirty, message]);
+  }, [dirty, message, onLeave]);
 }

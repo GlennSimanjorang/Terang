@@ -379,3 +379,20 @@ R06.4 verified in Chrome fixture. The five approved entries start hidden. Edits 
 ## R06.5 and consolidated verification
 
 R06.5 complete and owner-approved. The history action column now spans both mobile columns in either locale. Detail, PDF controls, template settings and editor controls fit the narrow layout. Chrome at 375 and 1440 px showed no page overflow on the fixture history, detail or settings. Both templates created and edited through authenticated handlers. Private PDF GET returned 200. Both templates matched extracted preview and original saved text page by page. TypeScript, focused lint, diff whitespace checks and 23 focused unit cases passed. See R06_EXECUTION_REPORT.md for acceptance results and limitations. R07 and R08 remain pending.
+
+## R07 LOCAL REGRESSION READY — DEPLOYMENT GATES PENDING
+
+Both template workflows, PDF comparison, historical guard, local paired restore, full regression, lint and TypeScript passed. Docker startup and persistence, server checks and owner approval remain pending. [R07 report](R07_EXECUTION_REPORT.md). R08 remains unopened.
+
+## R07-FQC - Owner refinement pending acceptance
+
+Hybrid Professional changes and isolated targeted results are recorded in the [FQC execution report](R07_FQC_EXECUTION_REPORT.md). Owner QC, final consolidated regression and build, deployment verification and approval remain pending. R08 remains unopened.
+
+## R07 final planned owner refinement
+
+Implemented FQC-10 through FQC-24 over the accepted local worktree. The production browser checks used disposable databases, private storage and synthetic media. See [final QC evidence](R07_FQC_EXECUTION_REPORT.md#final-refinement) for timings, coverage and remaining gates. Owner acceptance and release approval remain pending.
+
+
+## R07 final acceptance record
+
+Owner result: 5/6 PASS, 0 FAIL, 1 PENDING. TERANG creation, PARATAXIS creation, editing and history, settings, and consistency/validation/login passed. The last scenario produced refinement findings. Physical mobile testing is pending. The separate six-correction batch follows in [the FQC execution report](R07_FQC_EXECUTION_REPORT.md#owner-corrections). Browser widths are emulated. Deployment verification remains pending.

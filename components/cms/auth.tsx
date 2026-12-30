@@ -28,7 +28,7 @@ const copy: Record<AuthMode, { title: Localized; description: Localized; action:
   },
 } as const;
 
-type Issue = "email" | "required-password" | "password" | "confirmation" | "same-email";
+type Issue = "missing-email" | "email" | "required-password" | "password" | "confirmation" | "same-email";
 
 export function AuthForm({ mode, token, passwordReset = false }: { mode: AuthMode; token?: string; passwordReset?: boolean }) {
   const { t } = useLanguage();
@@ -44,6 +44,7 @@ export function AuthForm({ mode, token, passwordReset = false }: { mode: AuthMod
   const reset = mode === "reset-password";
   const invalidLink = reset && (!token || (error instanceof CmsError && error.code === "INVALID_TOKEN"));
   const messages = {
+    "missing-email": t("Isi email Anda.", "Enter your email."),
     email: t("Masukkan alamat email yang valid.", "Enter a valid email address."),
     "required-password": t("Masukkan kata sandi.", "Enter your password."),
     password: passwordIssueMessage("password", t),
@@ -68,7 +69,7 @@ export function AuthForm({ mode, token, passwordReset = false }: { mode: AuthMod
     setIssue(undefined);
 
     if (!reset && email instanceof HTMLInputElement && !email.validity.valid) {
-      setIssue("email");
+      setIssue(email.validity.valueMissing ? "missing-email" : "email");
       email.focus();
       return;
     }
@@ -130,14 +131,22 @@ export function AuthForm({ mode, token, passwordReset = false }: { mode: AuthMod
     </> : requested ? <p className="cms-auth-notice" data-state="success" role="status">
       {t("Jika alamat email ini terkait dengan akun yang memenuhi syarat, petunjuk akan dikirim melalui email.", "If this email address belongs to an eligible account, reset instructions will be sent by email.")}
     </p> : <>
-      <Feedback error={error} />
-      <form method="post" noValidate aria-busy={busy} onSubmit={event => void submit(event)} onInput={() => setIssue(undefined)}>
+      {login && error ? <p role="alert" className="cms-auth-notice" data-state="error">
+        {error instanceof CmsError && error.status === 429
+          ? t("Terlalu banyak percobaan. Coba lagi nanti.", "Too many attempts. Try again later.")
+          : error instanceof CmsError && error.status === 401
+          ? t("Email atau kata sandi salah.", "Invalid email or password.")
+          : error instanceof CmsError && error.status > 0
+          ? t("Server gagal memproses permintaan. Coba lagi nanti.", "Server error. Try again later.")
+          : t("Periksa koneksi internet Anda.", "Check your network connection.")}
+      </p> : <Feedback error={error} />}
+      <form method="post" noValidate aria-busy={busy} onSubmit={event => void submit(event)} onInput={() => { setIssue(undefined); setError(undefined); }}>
         {!reset && <div className="cms-auth-field">
           <label htmlFor={id + "-email"}>{t("Email", "Email")}</label>
           <input id={id + "-email"} name="email" type="email" required disabled={busy}
             autoComplete={login ? "username" : "email"} autoCapitalize="none" spellCheck={false}
-            aria-invalid={issue === "email" || undefined} aria-describedby={issue === "email" ? id + "-email-error" : undefined} />
-          {issue === "email" && <small id={id + "-email-error"} className="cms-auth-field-error" role="alert">{messages.email}</small>}
+            aria-invalid={(issue === "email" || issue === "missing-email") || undefined} aria-describedby={(issue === "email" || issue === "missing-email") ? id + "-email-error" : undefined} />
+          {(issue === "email" || issue === "missing-email") && <small id={id + "-email-error"} className="cms-auth-field-error" role="alert">{messages[issue]}</small>}
         </div>}
         {login && <>
           <PasswordInput appearance="auth" name="password" label={t("Kata sandi", "Password")} autoComplete="current-password"

@@ -61,3 +61,16 @@ The owner found the module more comfortable to use and approved all agreed funct
 Exact source equivalence before the R06.1 encoding incident remains unproven. Targeted functional recovery checks and owner acceptance passed. The owner authorized both current PARATAXIS production crops for repository inclusion and deployment at R07.0.
 
 Open gates: R07 final regression, production deployment readiness, Docker private PDF volume persistence and permissions, private PDF routing and build tracing verification, paired database and private PDF storage backup readiness, and R08 client approval and release.
+
+## R07 final QC decisions (owner approved, FQC-10 to FQC-24)
+
+- Follow Users for tables and menus, Website Settings for fields and grouping, Media Library for artwork, SEO for validation and sticky controls, and the CMS confirmation dialog for navigation and destructive decisions.
+- Reuse the artwork resolver. Use progressive preview Option B through PDFKit and PDF.js. Only the preview endpoint can substitute missing display text. Revalidate normalized data with the original constraints. Retain the 900 ms update delay, stale-request protection, and native browser unload protection.
+- Prefer the stored PDF to duplicate detail tables. Keep legacy provenance. Coordinate the sticky actions cell with the entire hovered row. Adopt a structured editor and read-only review.
+- Use the CMS prompt for editor exits and specific login errors without disclosing account existence.
+- Keep normalized line persistence behind one optional TERANG textarea. Keep equipment arrows (Option A). Flatten TERANG billing visually while retaining group identity on disk. Keep PARATAXIS section management. No migration or drag and drop.
+
+
+## R07 acceptance decision
+
+Owner outcome recorded as 5/6 PASS, 0 FAIL and 1 PENDING for physical mobile testing. Desktop and mobile emulation remain local QA evidence. FQC-24A retains manual arrow ordering and existing deletion safeguards. FQC-12A and FQC-12B separate validity from field interaction and keep error links available after explicit validation. FQC-14A uses Option B with the existing PDF.js page renderer. FQC-14B uses the shared CMS dialog with outside dismissal enabled for this viewer only. FQC-10A relies on the renderer-aware status and keeps issuer media references unchanged. No new feature phase was opened.

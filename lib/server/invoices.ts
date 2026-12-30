@@ -376,8 +376,8 @@ function buildSnapshot(
       contactName: issuer.contactName,
       contactPhone: issuer.contactPhone,
       contactEmail: issuer.contactEmail,
-      signatoryName: templateKey === "terang" ? issuer.signatoryName : null,
-      signatoryCity: templateKey === "terang" ? issuer.signatoryCity : null,
+      signatoryName: issuer.signatoryName,
+      signatoryCity: issuer.signatoryCity,
       docCode: templateKey === "terang" ? "TRG" : "PRT",
       accentColor: templateKey === "terang" ? theme.accentColor : issuer.accentColor,
       paperColor: templateKey === "terang" ? theme.paperColor : issuer.paperColor,
@@ -551,7 +551,7 @@ async function prepareEdit(db: Prisma.TransactionClient, id: string, input: Invo
   return { existing, templateKey, prepared, preserveBilling, nextSnapshot };
 }
 
-export async function previewInvoice(input: InvoiceInput, invoiceId?: string) {
+export async function previewInvoice(input: InvoiceInput, invoiceId?: string, partial = false) {
   const source = await prisma.$transaction(async (db) => {
     if (invoiceId) {
       const { existing, templateKey, prepared, preserveBilling, nextSnapshot } = await prepareEdit(db, invoiceId, input);
@@ -603,7 +603,7 @@ export async function previewInvoice(input: InvoiceInput, invoiceId?: string) {
       footerHeight: null,
     };
   }, { isolationLevel: "RepeatableRead" });
-  return renderInvoiceDocument(prisma, source);
+  return renderInvoiceDocument(prisma, source, false, partial);
 }
 
 export async function updateInvoice(id: string, input: InvoiceInput, revision: number): Promise<InvoiceDto> {
@@ -707,7 +707,7 @@ export async function listInvoices(params: URLSearchParams) {
     validationError("template", "Gunakan terang atau parataxis.");
   }
   const search = singleQueryParam(params, "q")?.trim().replace(/[\\%_]/g, "\\$&");
-  const { page, limit, skip } = paginationParams(params, { defaultPage: 1, defaultLimit: 20, maxLimit: 100 });
+  const { page, limit, skip } = paginationParams(params, { defaultPage: 1, defaultLimit: 10, maxLimit: 10 });
 
   // Per decision A3: legacy voided invoices are hidden; draft and others remain visible.
   const andConditions: Prisma.InvoiceWhereInput[] = [
@@ -741,7 +741,7 @@ export async function listInvoices(params: URLSearchParams) {
         issuer: { select: { id: true, name: true, docCode: true, templateKey: true, numberPrefix: true } },
         customer: { select: { name: true, contactName: true, address: true, phone: true } },
       },
-      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip,
       take: limit,
     }),

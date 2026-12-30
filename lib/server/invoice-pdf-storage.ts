@@ -19,7 +19,8 @@ async function pdfPath(key: string, create = false) {
   const media = path.resolve(/* turbopackIgnore: true */ process.env.MEDIA_DIR || "public/uploads");
   const forbidden = [path.resolve("public"), path.resolve(".next"), media];
   for (const directory of forbidden) {
-    const base = await realpath(directory).catch(() => directory);
+    // Resolve runtime paths for safety without bundling their contents.
+    const base = await realpath(/* turbopackIgnore: true */ directory).catch(() => directory);
     for (const prefix of [directory, base]) {
       if (!path.relative(prefix, root) || root.toLowerCase().startsWith(prefix.toLowerCase() + path.sep)) {
         throw new Error("Unsafe invoice PDF directory");
@@ -67,7 +68,7 @@ export async function removeInvoicePdf(key: string | null) {
   }
 }
 
-async function image(db: Prisma.TransactionClient, id: string | null) {
+export async function invoiceArtworkBytes(db: Prisma.TransactionClient, id: string | null) {
   if (!id) return undefined;
   const media = await db.media.findUniqueOrThrow({ where: { id }, select: { url: true } });
   return readUpload(media.url);
@@ -81,20 +82,22 @@ export async function renderInvoiceDocument(
   db: Prisma.TransactionClient,
   record: PdfSource & { issuer: Pick<InvoiceRecord["issuer"], "logoMediaId" | "signatureMediaId" | "footerMediaId"> },
   reconstructed = false,
+  incompleteDraft = false,
 ) {
   const { issuer } = record;
   async function asset(id: string | null) {
     try {
-      return await image(db, id);
+      return await invoiceArtworkBytes(db, id);
     } catch (error) {
       if (reconstructed && (error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw error;
     }
   }
   const model = buildInvoicePdfModel(record);
+  if (incompleteDraft) model.number = "DRAFT";
   const [logo, signature, footer] = await Promise.all([
     asset(issuer.logoMediaId),
-    model.templateKey === "terang" || reconstructed ? asset(issuer.signatureMediaId) : undefined,
+    asset(issuer.signatureMediaId),
     asset(issuer.footerMediaId),
   ]);
   return renderInvoicePdf(model, { logo, signature, footer });
